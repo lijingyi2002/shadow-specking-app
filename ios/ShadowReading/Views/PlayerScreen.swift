@@ -51,6 +51,7 @@ final class PlayerViewModel: ObservableObject {
     private let history = PlaybackHistoryStore.shared
     private var lastHistorySave: Double = 0
     private var resumeApplied = false
+    private var pendingNavigationIndex: Int?
     @Published var translating = false
     @Published var translationMessage: String?
     @Published var translationError: String?
@@ -133,6 +134,7 @@ final class PlayerViewModel: ObservableObject {
 
     func seek(toTime time: Double) {
         awaitingReplay = false
+        pendingNavigationIndex = nil
         isSeeking = true
         player.seek(
             to: CMTime(seconds: max(0, time), preferredTimescale: 600),
@@ -187,6 +189,7 @@ final class PlayerViewModel: ObservableObject {
         awaitingReplay = false
         if let target = lines.firstIndex(where: { $0.id == line.id }) {
             currentIndex = target
+            pendingNavigationIndex = target
         }
         isSeeking = true
         let target = CMTime(seconds: max(0, line.start + subtitleOffset + 0.01), preferredTimescale: 600)
@@ -428,6 +431,14 @@ final class PlayerViewModel: ObservableObject {
             saveHistory()
         }
         if lines.isEmpty { return }
+        if let pending = pendingNavigationIndex, pending >= 0, pending < lines.count {
+            let target = lines[pending].start + subtitleOffset
+            if abs(seconds - target) <= 0.75 {
+                pendingNavigationIndex = nil
+            } else {
+                return
+            }
+        }
         let subtitleTime = seconds - subtitleOffset
         // 先检查「上一句」是否已经越过句尾；否则 VLC/AVPlayer 时间一跳，
         // 当前句会先变成下一句，自动暂停就会漏掉上一句。

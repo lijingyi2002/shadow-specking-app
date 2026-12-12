@@ -33,6 +33,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private var restored = false
     private var extracting = false
     private var started = false
+    private var pendingNavigationIndex: Int?
 
     init(item: PlaybackItem, client: SMBClient?) {
         self.item = item
@@ -98,26 +99,29 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         player.time = VLCTime(int: Int32(max(0, seconds) * 1000))
     }
 
+    private func rawSeek(to seconds: Double) {
+        player.time = VLCTime(int: Int32(max(0, seconds) * 1000))
+    }
+
     func replayCurrent() {
         guard let line = currentLine ?? lines.first else { return }
         Diagnostics.log("replay line=\(line.id)")
         awaitingReplay = false
+        pendingNavigationIndex = currentIndex
         seek(to: line.start + subtitleOffset)
         player.play()
         player.rate = rate
-        Diagnostics.log("VLC open \(item.title) size=\(item.size)")
     }
 
     func seekToLine(_ line: SubtitleLine) {
+        guard let target = lines.firstIndex(where: { $0.id == line.id }) else { return }
+        pendingNavigationIndex = target
+        currentIndex = target
         awaitingReplay = false
-        if let target = lines.firstIndex(where: { $0.id == line.id }) {
-            currentIndex = target
-        }
+        Diagnostics.log("seekToLine target=\(target) start=\(String(format: "%.2f", line.start))")
         seek(to: line.start + subtitleOffset)
-        if !player.isPlaying {
-            player.play()
-            player.rate = rate
-        }
+        player.play()
+        player.rate = rate
     }
 
     func jump(by offset: Int) {
@@ -125,12 +129,13 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         Diagnostics.log("jump offset=\(offset)")
         let base = currentIndex < 0 ? 0 : currentIndex
         let target = min(max(base + offset, 0), lines.count - 1)
-        awaitingReplay = false
+        pendingNavigationIndex = target
         currentIndex = target
+        awaitingReplay = false
+        Diagnostics.log("jump target=\(target)")
         seek(to: lines[target].start + subtitleOffset)
         player.play()
         player.rate = rate
-        Diagnostics.log("VLC open \(item.title) size=\(item.size)")
     }
 
     func setRate(_ value: Float) {
@@ -196,6 +201,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     func restart() {
         resumedFrom = nil
+        pendingNavigationIndex = nil
         seek(to: 0)
         player.play()
         player.rate = rate
@@ -475,6 +481,18 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private func updateCurrentLine(at time: Double) {
         guard !lines.isEmpty else { return }
         let subtitleTime = time - subtitleOffset
+        if let pending = pendingNavigationIndex,
+           pending >= 0, pending < lines.count {
+            let targetStart = lines[pending].start + subtitleOffset
+            // Seek 期间 VLC 仍可能上报旧时间；等真正到达目标附近再恢复自动暂停。
+            if abs(time - targetStart) <= 1.5 {
+                currentIndex = pending
+                pendingNavigationIndex = nil
+                Diagnostics.log("pending cleared target=\(pending) time=\(String(format: "%.2f", time))")
+            } else {
+                return
+            }
+        }
         let previousIndex = currentIndex
         if mode == .autoPause,
            player.isPlaying,
@@ -484,7 +502,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
             let end = lines[previousIndex].end + subtitleOffset
             player.pause()
             if time > end + 0.05 {
-                seek(to: max(0, end))
+                rawSeek(to: max(0, end))
             }
             currentIndex = previousIndex
             awaitingReplay = true
