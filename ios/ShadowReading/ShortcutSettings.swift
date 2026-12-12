@@ -10,6 +10,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case toggleEnglish
     case toggleChinese
     case toggleBoth
+    case nextPlaybackRate
+    case subtitleDelayMinus
+    case subtitleDelayPlus
 
     var id: String { rawValue }
 
@@ -23,6 +26,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .toggleEnglish: return "显示/隐藏英文"
         case .toggleChinese: return "显示/隐藏中文"
         case .toggleBoth: return "同时显示/隐藏中英"
+        case .nextPlaybackRate: return "切换倍速"
+        case .subtitleDelayMinus: return "字幕提前 0.2s"
+        case .subtitleDelayPlus: return "字幕延后 0.2s"
         }
     }
 
@@ -36,6 +42,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .toggleEnglish: return "e"
         case .toggleChinese: return "c"
         case .toggleBoth: return "b"
+        case .nextPlaybackRate: return "p"
+        case .subtitleDelayMinus: return "z"
+        case .subtitleDelayPlus: return "x"
         }
     }
 }

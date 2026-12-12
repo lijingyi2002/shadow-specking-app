@@ -45,6 +45,12 @@ final class PlayerViewModel: ObservableObject {
     @Published var isPlaying = false
     @Published var isSeeking = false
     @Published var duration: Double = 0
+    @Published var playbackRate: Float = 1.0
+    @Published var subtitleOffset: Double = 0
+    @Published var resumedFrom: Double?
+    private let history = PlaybackHistoryStore.shared
+    private var lastHistorySave: Double = 0
+    private var resumeApplied = false
     @Published var translating = false
     @Published var translationMessage: String?
     @Published var translationError: String?
@@ -53,6 +59,11 @@ final class PlayerViewModel: ObservableObject {
         self.item = item
         self.client = client
         self.player = AVPlayer(url: item.streamURL)
+        self.playbackRate = {
+            let saved = UserDefaults.standard.double(forKey: "playback.rate")
+            return saved > 0 ? Float(saved) : 1.0
+        }()
+        self.subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
         player.automaticallyWaitsToMinimizeStalling = true
         player.actionAtItemEnd = .pause
         configureAudioSession()
@@ -105,7 +116,7 @@ final class PlayerViewModel: ObservableObject {
 
     func play() {
         awaitingReplay = false
-        player.play()
+        player.playImmediately(atRate: playbackRate)
     }
 
     func togglePlay() {
@@ -116,7 +127,7 @@ final class PlayerViewModel: ObservableObject {
         if player.timeControlStatus == .playing {
             player.pause()
         } else {
-            player.play()
+            player.playImmediately(atRate: playbackRate)
         }
     }
 
@@ -133,6 +144,7 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func stop() {
+        saveHistory(force: true)
         player.pause()
         if let timeObserver {
             player.removeTimeObserver(timeObserver)
@@ -174,7 +186,7 @@ final class PlayerViewModel: ObservableObject {
     func seek(to line: SubtitleLine) {
         awaitingReplay = false
         isSeeking = true
-        let target = CMTime(seconds: max(0, line.start + 0.01), preferredTimescale: 600)
+        let target = CMTime(seconds: max(0, line.start + subtitleOffset + 0.01), preferredTimescale: 600)
         player.seek(
             to: target,
             toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
@@ -182,7 +194,7 @@ final class PlayerViewModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.isSeeking = false
-                self?.player.play()
+                if let self { self.player.playImmediately(atRate: self.playbackRate) }
             }
         }
     }
@@ -326,6 +338,76 @@ final class PlayerViewModel: ObservableObject {
         )
     }
 
+    func prepareResume() async {
+        guard !resumeApplied else { return }
+        resumeApplied = true
+        guard let record = history.record(for: item.videoPath),
+              record.position > 5,
+              record.duration <= 0 || record.position < record.duration - 5 else { return }
+        resumedFrom = record.position
+        // 起播前等 AVPlayerItem 可用，否则 seek 会被吞掉。
+        if let asset = player.currentItem?.asset {
+            _ = try? await asset.load(.duration)
+        }
+        isSeeking = true
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            player.seek(
+                to: CMTime(seconds: record.position, preferredTimescale: 600),
+                toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600),
+                toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)
+            ) { _ in
+                continuation.resume()
+            }
+        }
+        isSeeking = false
+        player.playImmediately(atRate: playbackRate)
+    }
+
+    func restart() {
+        resumedFrom = nil
+        seek(toTime: 0)
+        player.playImmediately(atRate: playbackRate)
+    }
+
+    func setRate(_ rate: Float) {
+        playbackRate = rate
+        UserDefaults.standard.set(Double(rate), forKey: "playback.rate")
+        if player.timeControlStatus == .playing {
+            player.rate = rate
+        }
+    }
+
+    func cycleRate() {
+        let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+        let current = rates.firstIndex(where: { abs($0 - playbackRate) < 0.01 }) ?? 2
+        setRate(rates[(current + 1) % rates.count])
+    }
+
+    func adjustSubtitleOffset(_ delta: Double) {
+        let next = min(max(subtitleOffset + delta, -5), 5)
+        subtitleOffset = (next * 10).rounded() / 10
+        UserDefaults.standard.set(subtitleOffset, forKey: "subtitle.offset.\(item.videoPath)")
+    }
+
+    func resetSubtitleOffset() {
+        subtitleOffset = 0
+        UserDefaults.standard.removeObject(forKey: "subtitle.offset.\(item.videoPath)")
+    }
+
+    func saveHistory(force: Bool = false) {
+        guard currentTime > 2, duration > 0 else { return }
+        if !force, currentTime - lastHistorySave < 5 { return }
+        lastHistorySave = currentTime
+        history.save(
+            mediaID: item.videoPath,
+            title: item.title,
+            path: item.videoPath,
+            isLocal: item.streamURL.isFileURL,
+            position: currentTime,
+            duration: duration
+        )
+    }
+
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .moviePlayback, options: [])
@@ -339,13 +421,17 @@ final class PlayerViewModel: ObservableObject {
         if let itemDuration = player.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
             duration = itemDuration
         }
+        if player.timeControlStatus == .playing {
+            saveHistory()
+        }
         if lines.isEmpty { return }
-        if seconds < (lines.first?.start ?? 0) {
+        let subtitleTime = seconds - subtitleOffset
+        if subtitleTime < (lines.first?.start ?? 0) {
             if currentIndex != -1 { currentIndex = -1 }
             return
         }
         var index = lines.count - 1
-        for (offset, line) in lines.enumerated() where line.start <= seconds {
+        for (offset, line) in lines.enumerated() where line.start <= subtitleTime {
             index = offset
         }
         if index != currentIndex {
@@ -353,14 +439,14 @@ final class PlayerViewModel: ObservableObject {
             awaitingReplay = false
         }
         let line = lines[index]
-        guard line.end > line.start, seconds >= line.end - 0.06 else { return }
+        guard line.end > line.start, subtitleTime >= line.end - 0.06 else { return }
         guard player.timeControlStatus == .playing else { return }
         switch mode {
         case .continuous:
             break
         case .loopSentence:
             player.seek(
-                to: CMTime(seconds: max(0, line.start + 0.01), preferredTimescale: 600),
+                to: CMTime(seconds: max(0, line.start + subtitleOffset + 0.01), preferredTimescale: 600),
                 toleranceBefore: .zero,
                 toleranceAfter: .zero
             )
@@ -415,9 +501,7 @@ struct PlayerScreen: View {
             KeyboardShortcuts(
                 bindings: shortcutSettings.bindings,
                 handlers: [
-                    .playPause: {
-                        if model.awaitingReplay { model.replayCurrent() } else { model.togglePlay() }
-                    },
+                    .playPause: { if model.awaitingReplay { model.replayCurrent() } else { model.togglePlay() } },
                     .previousSentence: { model.jump(by: -1) },
                     .nextSentence: { model.jump(by: 1) },
                     .repeatSentence: { model.replayCurrent() },
@@ -425,6 +509,9 @@ struct PlayerScreen: View {
                     .toggleEnglish: { model.toggleEnglish() },
                     .toggleChinese: { model.toggleChinese() },
                     .toggleBoth: { model.toggleBoth() },
+                    .nextPlaybackRate: { model.cycleRate() },
+                    .subtitleDelayMinus: { model.adjustSubtitleOffset(-0.2) },
+                    .subtitleDelayPlus: { model.adjustSubtitleOffset(0.2) },
                 ]
             )
             .frame(width: 0, height: 0)
@@ -440,6 +527,7 @@ struct PlayerScreen: View {
         }
         .task {
             await model.load()
+            await model.prepareResume()
             model.play()
             if ProcessInfo.processInfo.environment["SMR_AUTOTRANSLATE"] == "1" {
                 startAppleTranslation()
@@ -492,6 +580,36 @@ struct PlayerScreen: View {
                     .labelStyle(.iconOnly)
             }
             .help("重播当前句（空格）")
+
+            Menu {
+                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
+                    Button {
+                        model.setRate(Float(rate))
+                    } label: {
+                        if abs(model.playbackRate - Float(rate)) < 0.01 {
+                            Label(rateLabel(rate), systemImage: "checkmark")
+                        } else {
+                            Text(rateLabel(rate))
+                        }
+                    }
+                }
+                Divider()
+                Text("快捷键 p 循环倍速")
+            } label: {
+                Text(rateLabel(Double(model.playbackRate)))
+                    .font(.caption.monospacedDigit())
+            }
+
+            Menu {
+                Button("字幕提前 0.2s") { model.adjustSubtitleOffset(-0.2) }
+                Button("字幕延后 0.2s") { model.adjustSubtitleOffset(0.2) }
+                Button("恢复同步") { model.resetSubtitleOffset() }
+                Divider()
+                Text("当前偏移 \(String(format: "%+.1fs", model.subtitleOffset))")
+            } label: {
+                Text(String(format: "同步%+.1fs", model.subtitleOffset))
+                    .font(.caption.monospacedDigit())
+            }
 
             Menu {
                 ForEach(PlaybackMode.allCases, id: \.self) { item in
@@ -633,6 +751,21 @@ struct PlayerScreen: View {
                     .tint(.orange)
                     .padding(18)
                     .background(.black.opacity(0.55), in: Circle())
+            }
+
+            if let resumed = model.resumedFrom, !model.isSeeking {
+                HStack(spacing: 10) {
+                    Label("已从 \(formatTime(resumed)) 继续", systemImage: "clock.arrow.circlepath")
+                        .font(.caption)
+                    Button("从头播放") { model.restart() }
+                        .font(.caption.bold())
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.65), in: Capsule())
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 12)
             }
 
             if model.awaitingReplay {
@@ -840,6 +973,11 @@ struct PlayerScreen: View {
         maskWidth = 0.92
         maskHeight = 0.13
         maskOpacity = 1.0
+    }
+
+    private func rateLabel(_ rate: Double) -> String {
+        if abs(rate - 1.0) < 0.01 { return "1×" }
+        return String(format: "%.2g×", rate)
     }
 
     private func formatTime(_ seconds: Double) -> String {
