@@ -1,0 +1,57 @@
+name: ShadowReading
+options:
+  bundleIdPrefix: com.lizhenbang
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  AMSMB2:
+    path: ../vendor/AMSMB2
+settings:
+  base:
+    DEVELOPMENT_TEAM: HLC4892Q29
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "2"
+targets:
+  ShadowReading:
+    type: application
+    platform: iOS
+    sources:
+      - path: ShadowReading
+    dependencies:
+      - package: AMSMB2
+      - framework: ../core/build/bin/iosArm64/debugFramework/SRTCore.framework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lizhenbang.shadowreading
+        PRODUCT_NAME: ShadowReading
+        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.1.0"
+        INFOPLIST_KEY_CFBundleDisplayName: 影子跟读
+        ENABLE_PREVIEWS: YES
+    info:
+      path: ShadowReading/Info.plist
+      properties:
+        CFBundleDisplayName: 影子跟读
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationPortrait
+        NSLocalNetworkUsageDescription: 需要访问局域网中的 NAS（SMB）来浏览和播放视频。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+schemes:
+  ShadowReading:
+    build:
+      targets:
+        ShadowReading: all
+    run:
+      config: Debug

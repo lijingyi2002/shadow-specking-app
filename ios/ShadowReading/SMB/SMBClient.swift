@@ -1,0 +1,151 @@
+import AMSMB2
+import Foundation
+
+/// 媒体库里的一个条目。
+struct SMBItem: Identifiable, Hashable {
+    let name: String
+    let path: String
+    let isDirectory: Bool
+    let size: Int64
+    let modified: Date?
+
+    var id: String { path }
+
+    var fileExtension: String {
+        (name as NSString).pathExtension.lowercased()
+    }
+
+    var isVideo: Bool {
+        ["mp4", "m4v", "mov"].contains(fileExtension)
+    }
+
+    var isSubtitle: Bool {
+        fileExtension == "srt"
+    }
+}
+
+enum SMBClientError: LocalizedError {
+    case invalidAddress
+    case notConnected
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidAddress:
+            return "NAS 地址不合法"
+        case .notConnected:
+            return "SMB 尚未连接"
+        }
+    }
+}
+
+/// AMSMB2 的薄封装：连接 share、列目录、按 Range 读取。
+final class SMBClient: @unchecked Sendable {
+    private let manager: SMB2Manager
+    private let share: String
+    private let lock = NSLock()
+    private var connected = false
+
+    init(host: String, share: String, username: String, password: String, domain: String, port: UInt16 = 445) throws {
+        let address = port == 445 ? "smb://\(host)" : "smb://\(host):\(port)"
+        guard let url = URL(string: address), url.host != nil else {
+            throw SMBClientError.invalidAddress
+        }
+        let credential = URLCredential(
+            user: username,
+            password: password,
+            persistence: .forSession
+        )
+        guard let manager = SMB2Manager(url: url, domain: domain, credential: credential) else {
+            throw SMBClientError.invalidAddress
+        }
+        manager.timeout = 20
+        self.manager = manager
+        self.share = share
+    }
+
+    func connect() async throws {
+        lock.lock()
+        let already = connected
+        lock.unlock()
+        if already { return }
+        try await manager.connectShare(name: share)
+        lock.lock()
+        connected = true
+        lock.unlock()
+    }
+
+    func disconnect() {
+        lock.lock()
+        connected = false
+        lock.unlock()
+        Task { try? await manager.disconnectShare() }
+    }
+
+    /// 列举目录；返回目录在前、名称排序的稳定顺序。
+    func list(path: String) async throws -> [SMBItem] {
+        try await connect()
+        let directory = normalized(path)
+        let raw = try await manager.contentsOfDirectory(atPath: directory)
+        let items: [SMBItem] = raw.compactMap { entry in
+            guard let name = entry.name, name != ".", name != ".." else { return nil }
+            let isDirectory = entry.isDirectory
+            let size = entry.fileSize ?? 0
+            let modified = entry.contentModificationDate
+            return SMBItem(
+                name: name,
+                path: join(directory, name),
+                isDirectory: isDirectory,
+                size: size,
+                modified: modified
+            )
+        }
+        return items.sorted {
+            if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+
+    func size(path: String) async throws -> Int64 {
+        try await connect()
+        let attributes = try await manager.attributesOfItem(atPath: normalized(path))
+        return (attributes[.fileSizeKey] as? NSNumber)?.int64Value ?? 0
+    }
+
+    func read(path: String, range: Range<Int64>? = nil) async throws -> Data {
+        try await connect()
+        let target = normalized(path)
+        if let range {
+            let upper = max(range.lowerBound, range.upperBound)
+            return try await manager.contents(atPath: target, range: range.lowerBound..<upper)
+        }
+        let attributes = try await manager.attributesOfItem(atPath: target)
+        let size = (attributes[.fileSizeKey] as? NSNumber)?.int64Value ?? 0
+        guard size > 0 else { return Data() }
+        return try await manager.contents(atPath: target, range: 0..<size)
+    }
+
+    /// 找视频同目录下同名的 SRT。优先 demo.srt，其次 demo.en.srt。
+    func findSubtitle(for videoPath: String) async throws -> String? {
+        try await connect()
+        let directory = (videoPath as NSString).deletingLastPathComponent
+        let base = ((videoPath as NSString).lastPathComponent as NSString).deletingPathExtension
+        let items = try await list(path: directory.isEmpty ? "/" : directory)
+        let subtitles = items.filter { $0.isSubtitle && !$0.isDirectory }
+        let exact = subtitles.first { ($0.name as NSString).deletingPathExtension == base }
+        if let exact { return exact.path }
+        return subtitles
+            .filter { $0.name.lowercased().hasPrefix(base.lowercased() + ".") }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .first?
+            .path
+    }
+
+    private func normalized(_ path: String) -> String {
+        if path.isEmpty || path == "/" { return "/" }
+        return path.hasPrefix("/") ? path : "/" + path
+    }
+
+    private func join(_ directory: String, _ name: String) -> String {
+        directory == "/" ? "/" + name : directory + "/" + name
+    }
+}

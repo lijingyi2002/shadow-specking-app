@@ -1,0 +1,11 @@
+.tools/
+.home/
+ios/DerivedData/
+ios/ShadowReading.xcodeproj/xcuserdata/
+ios/ShadowReading.xcodeproj/project.xcworkspace/xcuserdata/
+core/build/
+core/.gradle/
+vendor/AMSMB2/.build/
+media/
+*.xcuserstate
+.DS_Store
