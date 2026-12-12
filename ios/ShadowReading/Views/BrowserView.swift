@@ -171,7 +171,7 @@ struct BrowserView: View {
             await loadItems()
             await autoOpenIfRequested()
         } catch {
-            self.error = error.localizedDescription
+            self.error = "连接目标 \(settings.host):\(settings.port)/\(settings.share)\n\(error.localizedDescription)"
         }
         loading = false
     }

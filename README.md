@@ -53,11 +53,13 @@ xcrun devicectl device install app --device <UDID> \
 ```bash
 ./scripts/start-test-smb.sh     # 1446 端口，账号 testuser/testpass，共享 media
 xcrun devicectl device process launch --device <UDID> \
-  --environment-variables '{"SMR_SMB_HOST":"<Mac局域网IP>","SMR_SMB_PORT":"1446","SMR_SMB_SHARE":"media","SMR_SMB_USER":"testuser","SMR_SMB_PASSWORD":"testpass","SMR_AUTOPLAY":"1"}' \
+  --environment-variables '{"SMR_USE_ENV_CONFIG":"1","SMR_SMB_HOST":"<Mac局域网IP>","SMR_SMB_PORT":"1446","SMR_SMB_SHARE":"media","SMR_SMB_USER":"testuser","SMR_SMB_PASSWORD":"testpass","SMR_AUTOPLAY":"1"}' \
   com.lizhenbang.shadowreading
 ```
 
 首次启动 iPad 会询问「允许查找本地网络中的设备」，必须点允许（重装 App 后会被重置）。
+
+> `SMR_USE_ENV_CONFIG=1` 只用于自动化测试；不加这个开关时 App 只读设置页里保存的 NAS 配置，避免测试环境变量污染正式设置。
 
 ## 本地视频
 

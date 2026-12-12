@@ -29,16 +29,28 @@ final class SettingsStore: ObservableObject {
 
     init() {
         let environment = ProcessInfo.processInfo.environment
-        let savedHost = environment["SMR_SMB_HOST"] ?? defaults.string(forKey: hostKey) ?? ""
-        let savedShare = defaults.string(forKey: shareKey) ?? "media"
-        let savedUser = defaults.string(forKey: userKey) ?? ""
-        let savedDomain = environment["SMR_SMB_DOMAIN"] ?? defaults.string(forKey: domainKey) ?? ""
+        // 只有显式打开 SMR_USE_ENV_CONFIG=1 才读取测试环境变量，避免自动化测试配置污染用户 NAS 设置。
+        let useEnvConfig = environment["SMR_USE_ENV_CONFIG"] == "1"
+        let savedHost = (useEnvConfig ? environment["SMR_SMB_HOST"] : nil)
+            ?? defaults.string(forKey: hostKey)
+            ?? ""
+        let savedShare = (useEnvConfig ? environment["SMR_SMB_SHARE"] : nil)
+            ?? defaults.string(forKey: shareKey)
+            ?? "media"
+        let savedUser = (useEnvConfig ? environment["SMR_SMB_USER"] : nil)
+            ?? defaults.string(forKey: userKey)
+            ?? ""
+        let savedDomain = (useEnvConfig ? environment["SMR_SMB_DOMAIN"] : nil)
+            ?? defaults.string(forKey: domainKey)
+            ?? ""
         host = savedHost
-        port = environment["SMR_SMB_PORT"] ?? defaults.string(forKey: portKey) ?? "445"
-        share = environment["SMR_SMB_SHARE"] ?? savedShare
-        username = environment["SMR_SMB_USER"] ?? savedUser
+        port = (useEnvConfig ? environment["SMR_SMB_PORT"] : nil)
+            ?? defaults.string(forKey: portKey)
+            ?? "445"
+        share = savedShare
+        username = savedUser
         domain = savedDomain
-        if let injectedPassword = environment["SMR_SMB_PASSWORD"] {
+        if useEnvConfig, let injectedPassword = environment["SMR_SMB_PASSWORD"] {
             password = injectedPassword
         } else {
             password = KeychainStore.load(account: "\(savedHost)|\(savedUser)") ?? ""

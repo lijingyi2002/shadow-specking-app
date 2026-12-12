@@ -31,7 +31,10 @@ struct SettingsView: View {
             } header: {
                 Text("SMB 连接")
             } footer: {
-                Text("iPad 上不能填 127.0.0.1；请填运行 SMB 服务的电脑/ NAS 的局域网 IP。Phase 0 用 Mac 上的临时 SMB 服务：192.168.1.20:1446，共享 media。")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("当前目标：smb://\(settings.host.isEmpty ? "未填" : settings.host):\(settings.port)/\(settings.share.isEmpty ? "未填" : settings.share)  用户：\(settings.username.isEmpty ? "未填" : settings.username)")
+                    Text("NAS 用 445 端口、你的 NAS 账号和实际共享名。iPad 上不能填 127.0.0.1。")
+                }
             }
 
             Section {
@@ -140,11 +143,11 @@ struct SettingsView: View {
             try await client.connect()
             let items = try await client.list(path: "/")
             testOK = true
-            testResult = "连接成功，发现 \(items.count) 个条目"
+            testResult = "连接成功（\(settings.host):\(settings.port)/\(settings.share)），发现 \(items.count) 个条目"
             client.disconnect()
         } catch {
             testOK = false
-            testResult = "连接失败：\(error.localizedDescription)"
+            testResult = "连接失败（\(settings.host):\(settings.port)/\(settings.share)）：\(error.localizedDescription)"
         }
         testing = false
     }
