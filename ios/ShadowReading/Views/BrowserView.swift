@@ -106,6 +106,9 @@ struct BrowserView: View {
                 if opening { ProgressView() }
             }
         }
+        .sheet(isPresented: $showLocalMedia) {
+            LocalMediaView(settings: settings)
+        }
         .sheet(isPresented: $showSettings) {
             NavigationStack {
                 SettingsView(settings: settings)
