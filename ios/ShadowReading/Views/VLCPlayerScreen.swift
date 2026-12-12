@@ -594,7 +594,7 @@ struct VLCPlayerScreen: View {
                     .repeatSentence: { model.replayCurrent() },
                     .autoPause: { model.toggleMode() },
                     .toggleEnglish: { model.toggleEnglish() },
-                    .toggleChinese: { model.toggleChinese() },
+                    .toggleChinese: { toggleChinese() },
                     .toggleBoth: { model.toggleBoth() },
                     .nextPlaybackRate: { model.cycleRate() },
                     .subtitleDelayMinus: { model.adjustSubtitleOffset(-0.2) },
@@ -657,10 +657,7 @@ struct VLCPlayerScreen: View {
             .help("一键关字幕")
             Menu {
                 Button("Apple 本地翻译") {
-                    appleTranslationConfig = TranslationSession.Configuration(
-                        source: Locale.Language(identifier: "en"),
-                        target: Locale.Language(identifier: "zh-Hans")
-                    )
+                    startAppleTranslation()
                 }
                 Button("AI 翻译") { Task { await model.translateWithAI(settings) } }
                 if let message = model.translationMessage {
@@ -819,6 +816,20 @@ struct VLCPlayerScreen: View {
         }
     }
 
+
+    private func toggleChinese() {
+        model.toggleChinese()
+        if model.showChinese, model.lines.contains(where: { ($0.cn?.isEmpty ?? true) && !$0.en.isEmpty }) {
+            startAppleTranslation()
+        }
+    }
+
+    private func startAppleTranslation() {
+        appleTranslationConfig = TranslationSession.Configuration(
+            source: Locale.Language(identifier: "en"),
+            target: Locale.Language(identifier: "zh-Hans")
+        )
+    }
 
     private func formatTime(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "0:00" }

@@ -551,7 +551,7 @@ struct PlayerScreen: View {
                     .repeatSentence: { model.replayCurrent() },
                     .autoPause: { model.toggleAutoPause() },
                     .toggleEnglish: { model.toggleEnglish() },
-                    .toggleChinese: { model.toggleChinese() },
+                    .toggleChinese: { toggleChinese() },
                     .toggleBoth: { model.toggleBoth() },
                     .nextPlaybackRate: { model.cycleRate() },
                     .subtitleDelayMinus: { model.adjustSubtitleOffset(-0.2) },
@@ -734,7 +734,7 @@ struct PlayerScreen: View {
             }
 
             Button {
-                model.showChinese.toggle()
+                toggleChinese()
             } label: {
                 Text(model.showChinese ? "中" : "EN")
                     .font(.caption.bold())
@@ -921,6 +921,17 @@ struct PlayerScreen: View {
             }
         }
         .presentationDetents([.medium])
+    }
+
+    private func toggleChinese() {
+        model.toggleChinese()
+        if model.showChinese, hasMissingChineseTranslation() {
+            startAppleTranslation()
+        }
+    }
+
+    private func hasMissingChineseTranslation() -> Bool {
+        model.lines.contains { ($0.cn?.isEmpty ?? true) && !$0.en.isEmpty }
     }
 
     private func startAppleTranslation() {
