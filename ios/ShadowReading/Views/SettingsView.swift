@@ -75,20 +75,6 @@ struct SettingsView: View {
             }
 
             Section {
-                Button("填入 Phase 0 演示配置") {
-                    settings.host = "192.168.1.20"
-                    settings.port = "1446"
-                    settings.share = "media"
-                    settings.username = "testuser"
-                    settings.password = "testpass"
-                    settings.domain = ""
-                    testResult = nil
-                }
-            } footer: {
-                Text("仅用于 Phase 0 本机临时 SMB 测试；正式版删除。")
-            }
-
-            Section {
                 Toggle("一键关字幕时同时隐藏右侧字幕文本", isOn: $hideTranscriptToo)
             } header: {
                 Text("播放与字幕")

@@ -34,6 +34,8 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private var extracting = false
     private var started = false
     private var pendingNavigationIndex: Int?
+    private var pendingDeadline: Date?
+    private var pollTimer: Timer?
 
     init(item: PlaybackItem, client: SMBClient?) {
         self.item = item
@@ -57,6 +59,11 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
         player.play()
         player.rate = rate
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.pollTime() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pollTimer = timer
         Diagnostics.log("VLC start \(item.title) size=\(item.size)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             self?.restorePositionIfNeeded()
@@ -78,6 +85,8 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     func stop() {
         guard started else { return }
+        pollTimer?.invalidate()
+        pollTimer = nil
         Diagnostics.log("VLC stop")
         saveHistory(force: true)
         player.stop()
@@ -108,6 +117,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         Diagnostics.log("replay line=\(line.id)")
         awaitingReplay = false
         pendingNavigationIndex = currentIndex
+        pendingDeadline = Date().addingTimeInterval(2.0)
         seek(to: line.start + subtitleOffset)
         player.play()
         player.rate = rate
@@ -116,6 +126,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     func seekToLine(_ line: SubtitleLine) {
         guard let target = lines.firstIndex(where: { $0.id == line.id }) else { return }
         pendingNavigationIndex = target
+        pendingDeadline = Date().addingTimeInterval(2.0)
         currentIndex = target
         awaitingReplay = false
         Diagnostics.log("seekToLine target=\(target) start=\(String(format: "%.2f", line.start))")
@@ -130,6 +141,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         let base = currentIndex < 0 ? 0 : currentIndex
         let target = min(max(base + offset, 0), lines.count - 1)
         pendingNavigationIndex = target
+        pendingDeadline = Date().addingTimeInterval(2.0)
         currentIndex = target
         awaitingReplay = false
         Diagnostics.log("jump target=\(target)")
@@ -478,17 +490,48 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         updateCurrentLine(at: currentTime)
     }
 
+    private func pollTime() {
+        guard started else { return }
+        let milliseconds = player.time.value?.doubleValue ?? 0
+        let time = milliseconds / 1000
+        guard time.isFinite, time >= 0 else { return }
+        if abs(time - currentTime) >= 0.02 {
+            currentTime = time
+            if let length = player.media?.length.value?.doubleValue, length > 0 {
+                duration = length / 1000
+            }
+            updateCurrentLine(at: time)
+            saveHistory()
+        }
+    }
+
+    private func lineIndex(at time: Double) -> Int {
+        guard !lines.isEmpty else { return -1 }
+        if time < (lines.first?.start ?? 0) { return -1 }
+        var index = 0
+        for (offset, line) in lines.enumerated() where line.start <= time {
+            index = offset
+        }
+        return index
+    }
+
     private func updateCurrentLine(at time: Double) {
         guard !lines.isEmpty else { return }
         let subtitleTime = time - subtitleOffset
         if let pending = pendingNavigationIndex,
            pending >= 0, pending < lines.count {
             let targetStart = lines[pending].start + subtitleOffset
-            // Seek 期间 VLC 仍可能上报旧时间；等真正到达目标附近再恢复自动暂停。
-            if abs(time - targetStart) <= 1.5 {
-                currentIndex = pending
+            let reached = abs(time - targetStart) <= 1.5
+            let timedOut = pendingDeadline.map { Date() >= $0 } ?? false
+            if reached || timedOut {
+                currentIndex = reached ? pending : lineIndex(at: time)
                 pendingNavigationIndex = nil
-                Diagnostics.log("pending cleared target=\(pending) time=\(String(format: "%.2f", time))")
+                pendingDeadline = nil
+                Diagnostics.log("pending cleared target=\(pending) reached=\(reached) timedOut=\(timedOut) time=\(String(format: "%.2f", time))")
+                if timedOut && !reached {
+                    // 超时后这一拍不做自动暂停，避免用旧时间误判句尾。
+                    return
+                }
             } else {
                 return
             }

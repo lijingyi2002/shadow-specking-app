@@ -55,9 +55,9 @@ xcrun devicectl device install app --device <UDID> \
 ### 测试 SMB + 自动播放
 
 ```bash
-./scripts/start-test-smb.sh     # 1446 端口，账号 testuser/testpass，共享 media
+./scripts/start-test-smb.sh     # 临时 SMB 测试服务；账号/密码用 SMB_TEST_USER / SMB_TEST_PASS 覆盖
 xcrun devicectl device process launch --device <UDID> \
-  --environment-variables '{"SMR_USE_ENV_CONFIG":"1","SMR_SMB_HOST":"<Mac局域网IP>","SMR_SMB_PORT":"1446","SMR_SMB_SHARE":"media","SMR_SMB_USER":"testuser","SMR_SMB_PASSWORD":"testpass","SMR_AUTOPLAY":"1"}' \
+  --environment-variables '{"SMR_USE_ENV_CONFIG":"1","SMR_SMB_HOST":"<Mac局域网IP>","SMR_SMB_PORT":"1446","SMR_SMB_SHARE":"media","SMR_SMB_USER":"<test-user>","SMR_SMB_PASSWORD":"<test-password>","SMR_AUTOPLAY":"1"}' \
   com.lizhenbang.shadowreading
 ```
 
