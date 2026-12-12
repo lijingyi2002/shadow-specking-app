@@ -199,7 +199,7 @@ struct BrowserView: View {
         }
         .fullScreenCover(item: $selected) { item in
             if item.needsVLC {
-                VLCPlayerScreen(item: item, settings: settings)
+                VLCPlayerScreen(item: item, settings: settings, client: client)
             } else if let client {
                 PlayerScreen(item: item, client: client, settings: settings)
             }

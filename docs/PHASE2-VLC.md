@@ -11,13 +11,24 @@
   - 播放/暂停/拖动/倍速/断点续播/一键关字幕（VLC track）可用。
 - 证据：`docs/evidence/vlc-mkv-final.png`。
 
+## 已完成（v0.6.0）：iPad 端内嵌字幕提取
+
+- 新增 `MKVSubtitleExtractor`（Swift/EBML）：在 iPad 上直接读 MKV，提取 `S_TEXT/UTF8` 字幕轨的文本 + 时间轴；
+- 用户 Bluey MKV 实测提取 176 条 cue（Python/ffmpeg 对照时间轴一致）；
+- 提取结果写入 `Documents/SubtitleCache`，第二次打开秒开，不再重复扫 300MB；
+- VLC 播放页恢复：
+  - 自绘英文字幕叠字；
+  - 右侧逐句台本、点句跳转；
+  - 自动暂停/重播当前句；
+  - 词汇抽取/KMP 词汇入库（170 词）；
+  - 断点续播、倍速、一键关字幕。
+- 证据：`docs/evidence/phase2-vlc-learning.jpg`。
+
 ## 当前限制（下一步）
 
-1. **内嵌字幕还不能进入我们的学习层**：VLCKit 只暴露字幕轨道名称/索引，不暴露字幕文本；所以 MKV 暂时没有：
-   - 中文翻译叠字；
-   - KMP 词汇抽取/词汇工坊入库；
-   - 自动暂停/空格重播（需要 cue 时间轴）；
-   - 右侧逐句台本。
+1. **MKV 字幕还没有中文翻译**：目前只有英文叠字/台本；下一步把 Apple/AI 翻译接到 VLC 学习层。
+2. 首次提取 313MB MKV 需要读取整份文件（本机 Python SMB 约 2 分钟）；真实 NAS 会快，但应改成流式/按需读取，减少内存与时间。
+3. 暂不支持 ASS/PGS/图像字幕、字幕轨选择；先覆盖 SRT 文本轨。
 2. 暂不支持音轨/字幕轨选择、字幕样式、ASS 定位。
 3. 只测了 4K HEVC/Opus MKV；其他容器/编码还要抽样。
 4. VLCKit 为 LGPL：动态嵌入、保留许可证；正式上架前做合规确认。

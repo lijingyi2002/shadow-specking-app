@@ -33,6 +33,7 @@
 		AE8DCDED941512BE4285816C /* LocalMediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4BCA76FD10CDF862536B1E /* LocalMediaView.swift */; };
 		BBB1C1AEC5B96551EC4CA42A /* HardsubMaskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652C3260C5AF5EB449079CC /* HardsubMaskView.swift */; };
 		BD5D0D2C2C4D868354D10ADF /* VocabularySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE9D223A216D45C5DE6B8F20 /* VocabularySheet.swift */; };
+		C3D3571EFB848CD02F0D035E /* MKVSubtitleExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */; };
 		D4B38781C890702BE716E249 /* ShortcutSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA8491D470F93E708E474E6 /* ShortcutSettings.swift */; };
 		E2C704035731AC613CAF1AF4 /* OpenAITranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D03982C46307A2CBAD620CAA /* OpenAITranslator.swift */; };
 		EA3FBC9CCFB5CBCEB09005A9 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 871020A0DDD5CE9B77F49490 /* RootView.swift */; };
@@ -86,6 +87,7 @@
 		ACF580F9266357284CD7B78F /* VLCProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VLCProbe.swift; sourceTree = "<group>"; };
 		B5172AB40013442511AEDD54 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
 		D03982C46307A2CBAD620CAA /* OpenAITranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAITranslator.swift; sourceTree = "<group>"; };
+		D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MKVSubtitleExtractor.swift; sourceTree = "<group>"; };
 		DAB6922797549510A8F1D71F /* SRTCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SRTCore.framework; path = ../core/build/bin/iosArm64/debugFramework/SRTCore.framework; sourceTree = "<group>"; };
 		DE9D223A216D45C5DE6B8F20 /* VocabularySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularySheet.swift; sourceTree = "<group>"; };
 		FCCC20BD9BE93C45701BBD98 /* PlayerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerScreen.swift; sourceTree = "<group>"; };
@@ -163,6 +165,7 @@
 				1BAD1721DA84D8557845A828 /* Info.plist */,
 				7D9DE1B861E4C5B28053C763 /* KeyboardShortcuts.swift */,
 				12EF23D5BD732F35CD2FC89E /* KeychainStore.swift */,
+				D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */,
 				D03982C46307A2CBAD620CAA /* OpenAITranslator.swift */,
 				63F81C4248B9916AB46AF702 /* PlaybackHistoryStore.swift */,
 				3153FC62AB1EC7AD7C4E810A /* PlayerLayerView.swift */,
@@ -274,6 +277,7 @@
 				AD9739007B9F6A5870344865 /* KeychainStore.swift in Sources */,
 				AE8DCDED941512BE4285816C /* LocalMediaView.swift in Sources */,
 				0882090CC31155079502197A /* LocalRangeServer.swift in Sources */,
+				C3D3571EFB848CD02F0D035E /* MKVSubtitleExtractor.swift in Sources */,
 				E2C704035731AC613CAF1AF4 /* OpenAITranslator.swift in Sources */,
 				278B5BAD3670BA85A3A7FD7B /* PlaybackHistoryStore.swift in Sources */,
 				04F2E3BB0BB32D77C5C2992B /* PlayerLayerView.swift in Sources */,
@@ -370,7 +374,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -383,7 +387,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.5.1;
+				MARKETING_VERSION = 0.6.0;
 				OTHER_LDFLAGS = "$(inherited) -ObjC -lc++ -lz -lbz2 -liconv -lxml2 -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework SystemConfiguration -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.lizhenbang.shadowreading;
 				PRODUCT_NAME = ShadowReading;
@@ -397,7 +401,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -410,7 +414,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.5.1;
+				MARKETING_VERSION = 0.6.0;
 				OTHER_LDFLAGS = "$(inherited) -ObjC -lc++ -lz -lbz2 -liconv -lxml2 -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework SystemConfiguration -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.lizhenbang.shadowreading;
 				PRODUCT_NAME = ShadowReading;
