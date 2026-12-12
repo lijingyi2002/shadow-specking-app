@@ -16,6 +16,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     private let history = PlaybackHistoryStore.shared
     private var lastSave: Double = 0
+    private var lastSubtitleIndex: Int32 = -1
     private var restored = false
 
     init(item: PlaybackItem) {
@@ -65,10 +66,17 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     func toggleSubtitles() {
         if subtitlesVisible {
+            let current = player.currentVideoSubTitleIndex
+            if current >= 0 { lastSubtitleIndex = current }
             player.currentVideoSubTitleIndex = -1
             subtitlesVisible = false
         } else {
-            player.currentVideoSubTitleIndex = 0
+            var target = lastSubtitleIndex
+            if target < 0 {
+                let indexes = (player.videoSubTitlesIndexes as? [NSNumber])?.map { $0.int32Value } ?? []
+                target = indexes.first(where: { $0 >= 0 }) ?? 0
+            }
+            player.currentVideoSubTitleIndex = target
             subtitlesVisible = true
         }
     }
