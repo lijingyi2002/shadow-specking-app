@@ -35,9 +35,18 @@ struct BrowserView: View {
     @State private var showSettings = false
     @State private var showLocalMedia = false
     @State private var autoOpened = false
+    @State private var favorites: [String]
+
+    init(settings: SettingsStore) {
+        _settings = ObservedObject(wrappedValue: settings)
+        _path = State(initialValue: settings.initialPath)
+        _favorites = State(initialValue: UserDefaults.standard.stringArray(forKey: "smb.favorites") ?? [])
+    }
+
+    private var rootPath: String { settings.initialPath }
 
     private var currentTitle: String {
-        path == "/" ? "媒体库" : (path as NSString).lastPathComponent
+        path == rootPath ? "媒体库" : (path as NSString).lastPathComponent
     }
 
     var body: some View {
@@ -55,12 +64,40 @@ struct BrowserView: View {
                 ProgressView("正在读取 NAS…")
             } else {
                 List {
-                    if path != "/" {
+                    if path != rootPath {
                         Button {
-                            path = (path as NSString).deletingLastPathComponent
-                            if path.isEmpty { path = "/" }
+                            let parent = (path as NSString).deletingLastPathComponent
+                            let normalized = parent.isEmpty ? "/" : parent
+                            path = normalized.hasPrefix(rootPath) ? normalized : rootPath
                         } label: {
                             Label("返回上一级", systemImage: "chevron.left")
+                        }
+                    }
+                    if path == rootPath, !favorites.isEmpty {
+                        Section("收藏夹") {
+                            ForEach(favorites, id: \.self) { favorite in
+                                Button {
+                                    path = favorite
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "bookmark.fill")
+                                            .foregroundStyle(.yellow)
+                                            .frame(width: 26)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text((favorite as NSString).lastPathComponent.isEmpty ? favorite : (favorite as NSString).lastPathComponent)
+                                                .lineLimit(1)
+                                            Text(favorite).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                            }
+                            .onDelete { offsets in
+                                favorites.remove(atOffsets: offsets)
+                                saveFavorites()
+                            }
                         }
                     }
                     ForEach(items) { item in
@@ -88,6 +125,24 @@ struct BrowserView: View {
         }
         .navigationTitle(currentTitle)
         .toolbar {
+            if path != rootPath {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        path = rootPath
+                    } label: {
+                        Label("媒体库", systemImage: "house")
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    toggleFavorite()
+                } label: {
+                    Image(systemName: favorites.contains(path) ? "bookmark.fill" : "bookmark")
+                }
+                .disabled(path == rootPath)
+                .help("收藏当前文件夹")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showLocalMedia = true
@@ -119,6 +174,8 @@ struct BrowserView: View {
                     }
             }
             .onDisappear {
+                // 设置里可能改了 share/子目录；关闭设置后回到新的起始目录。
+                path = settings.initialPath
                 client = nil
                 Task { await reload() }
             }
@@ -128,7 +185,10 @@ struct BrowserView: View {
                 PlayerScreen(item: item, client: client, settings: settings)
             }
         }
-        .task { await reload() }
+        .task {
+            if path == "/" && rootPath != "/" { path = rootPath }
+            await reload()
+        }
         .onChange(of: path) { _, _ in Task { await loadItems() } }
     }
 
@@ -230,6 +290,20 @@ struct BrowserView: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    private func toggleFavorite() {
+        guard path != rootPath else { return }
+        if let index = favorites.firstIndex(of: path) {
+            favorites.remove(at: index)
+        } else {
+            favorites.append(path)
+        }
+        saveFavorites()
+    }
+
+    private func saveFavorites() {
+        UserDefaults.standard.set(favorites, forKey: "smb.favorites")
     }
 
     private func formatBytes(_ bytes: Int64) -> String {

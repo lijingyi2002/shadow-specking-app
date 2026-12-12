@@ -5,7 +5,7 @@ struct RootView: View {
 
     var body: some View {
         NavigationStack {
-            if settings.isConfigured {
+            if settings.hasSavedConfiguration {
                 BrowserView(settings: settings)
             } else {
                 SettingsView(settings: settings)

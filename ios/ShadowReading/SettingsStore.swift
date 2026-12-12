@@ -6,10 +6,13 @@ final class SettingsStore: ObservableObject {
     @Published var host: String
     @Published var port: String
     @Published var share: String
+    @Published var rootPath: String
     @Published var username: String
     @Published var domain: String
     @Published var password: String
     @Published var message: String?
+    /// 只在用户显式保存后为 true；避免输入过程中 RootView 反复切换页面/自动连接。
+    @Published private(set) var hasSavedConfiguration: Bool
 
     // 可选 AI 翻译（OpenAI 兼容接口）
     @Published var aiTranslationEnabled: Bool
@@ -19,8 +22,10 @@ final class SettingsStore: ObservableObject {
 
     private let defaults = UserDefaults.standard
     private let hostKey = "smb.host"
+    private let savedConfigKey = "smb.hasSavedConfiguration"
     private let portKey = "smb.port"
     private let shareKey = "smb.share"
+    private let rootPathKey = "smb.rootPath"
     private let userKey = "smb.username"
     private let domainKey = "smb.domain"
     private let aiEnabledKey = "translate.ai.enabled"
@@ -48,6 +53,7 @@ final class SettingsStore: ObservableObject {
             ?? defaults.string(forKey: portKey)
             ?? "445"
         share = savedShare
+        rootPath = defaults.string(forKey: rootPathKey) ?? ""
         username = savedUser
         domain = savedDomain
         if useEnvConfig, let injectedPassword = environment["SMR_SMB_PASSWORD"] {
@@ -55,6 +61,8 @@ final class SettingsStore: ObservableObject {
         } else {
             password = KeychainStore.load(account: "\(savedHost)|\(savedUser)") ?? ""
         }
+        hasSavedConfiguration = defaults.bool(forKey: savedConfigKey)
+            || (useEnvConfig && !savedHost.isEmpty)
         aiTranslationEnabled = defaults.bool(forKey: aiEnabledKey)
         let loadedBaseURL = defaults.string(forKey: aiBaseURLKey) ?? "https://api.deepseek.com/v1"
         let loadedModel = defaults.string(forKey: aiModelKey) ?? "deepseek-chat"
@@ -69,6 +77,32 @@ final class SettingsStore: ObservableObject {
             && !username.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
+    /// SMB 的 share 名不能包含 `/`；`videos/eason` 表示 share=videos，起始目录=/eason。
+    var shareName: String {
+        splitShareAndPath(share).share
+    }
+
+    var initialPath: String {
+        splitShareAndPath(share).path
+    }
+
+    private func splitShareAndPath(_ raw: String) -> (share: String, path: String) {
+        let normalized = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\", with: "/")
+        let parts = normalized
+            .split(separator: "/", omittingEmptySubsequences: true)
+            .map(String.init)
+        guard let first = parts.first else { return ("", "/") }
+        let rest = parts.dropFirst().joined(separator: "/")
+        if !rest.isEmpty { return (first, "/" + rest) }
+        let extra = rootPath
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\\", with: "/")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return (first, extra.isEmpty ? "/" : "/" + extra)
+    }
+
     func save() {
         let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedShare = share.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -79,6 +113,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(trimmedHost, forKey: hostKey)
         defaults.set(port, forKey: portKey)
         defaults.set(trimmedShare, forKey: shareKey)
+        defaults.set(rootPath.trimmingCharacters(in: .whitespacesAndNewlines), forKey: rootPathKey)
         defaults.set(trimmedUser, forKey: userKey)
         defaults.set(domain, forKey: domainKey)
         KeychainStore.save(password, account: "\(trimmedHost)|\(trimmedUser)")
@@ -88,13 +123,15 @@ final class SettingsStore: ObservableObject {
         if !aiAPIKey.isEmpty {
             KeychainStore.save(aiAPIKey, account: "ai|\(aiBaseURL)|\(aiModel)")
         }
+        hasSavedConfiguration = true
+        defaults.set(true, forKey: savedConfigKey)
         message = "已保存"
     }
 
     func makeClient() throws -> SMBClient {
         try SMBClient(
             host: host.trimmingCharacters(in: .whitespacesAndNewlines),
-            share: share.trimmingCharacters(in: .whitespacesAndNewlines),
+            share: shareName,
             username: username.trimmingCharacters(in: .whitespacesAndNewlines),
             password: password,
             domain: domain.trimmingCharacters(in: .whitespacesAndNewlines),

@@ -32,8 +32,8 @@ struct SettingsView: View {
                 Text("SMB 连接")
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("当前目标：smb://\(settings.host.isEmpty ? "未填" : settings.host):\(settings.port)/\(settings.share.isEmpty ? "未填" : settings.share)  用户：\(settings.username.isEmpty ? "未填" : settings.username)")
-                    Text("NAS 用 445 端口、你的 NAS 账号和实际共享名。iPad 上不能填 127.0.0.1。")
+                    Text("当前目标：smb://\(settings.host.isEmpty ? "未填" : settings.host):\(settings.port)/\(settings.shareName.isEmpty ? "未填" : settings.shareName)  起始目录：\(settings.initialPath)  用户：\(settings.username.isEmpty ? "未填" : settings.username)")
+                    Text("共享名直接写完整路径即可，例如 `videos/eason` 或 `videos\\eason`：第一段是 SMB 共享，后面是共享内目录，App 会自动进入该目录。NAS 用 445 端口和你的 NAS 账号。")
                 }
             }
 
@@ -130,9 +130,16 @@ struct SettingsView: View {
                 }
             } footer: {
                 Text("密码保存在 Keychain，不写入 UserDefaults。")
+                Text(versionText).font(.caption2).foregroundStyle(.tertiary)
             }
         }
-        .navigationTitle("影子跟读 · 设置")
+        .navigationTitle("影子跟读 · v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")")
+    }
+
+    private var versionText: String {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        return "影子跟读 v\(version) (build \(build))"
     }
 
     private func testConnection() async {
@@ -143,11 +150,11 @@ struct SettingsView: View {
             try await client.connect()
             let items = try await client.list(path: "/")
             testOK = true
-            testResult = "连接成功（\(settings.host):\(settings.port)/\(settings.share)），发现 \(items.count) 个条目"
+            testResult = "连接成功（\(settings.host):\(settings.port)/\(settings.shareName)，起始目录 \(settings.initialPath)），发现 \(items.count) 个条目"
             client.disconnect()
         } catch {
             testOK = false
-            testResult = "连接失败（\(settings.host):\(settings.port)/\(settings.share)）：\(error.localizedDescription)"
+            testResult = "连接失败（\(settings.host):\(settings.port)/\(settings.shareName)）：\(error.localizedDescription)"
         }
         testing = false
     }
