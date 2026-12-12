@@ -1,11 +1,11 @@
-# 影子跟读 · K2 iPad App（Phase 0）
+# 影子跟读 · K2 iPad App（Phase 1）
 
 > 从 `shadow-reading`（Web/PWA 原型）迁移到 **KMP 共享核心 + iPad SwiftUI 原生 App** 的第一阶段。
-> 本阶段不是完整产品，只验证架构与最危险的链路：**iPad 直连 SMB → 本地 HTTP Range → AVPlayer 播放 → KMP 解析 SRT 叠字**。
+> Phase 1 已从架构验证走到可用跟读：**iPad 直连 SMB → 本地 Range → 自绘播放器 → 自动暂停/空格重播 → Apple 本地翻译 → KMP 词汇卡**。
 
-![Phase 0 真机截图](docs/evidence/phase0-ipad.jpg)
+![Phase 1 真机截图](docs/evidence/phase1-final.jpg)
 
-## 已跑通（Phase 0）
+## 已跑通（Phase 1）
 
 - iPad Pro 2021（iPadOS 27.0.1）真机安装、启动；
 - 直连本机临时 SMB2：登录、列目录、读 MP4；
@@ -58,24 +58,21 @@ xcrun devicectl device process launch --device <UDID> \
 
 首次启动 iPad 会询问「允许查找本地网络中的设备」，必须点允许（重装 App 后会被重置）。
 
-## Phase 0 已知问题（进入 Phase 1 处理）
+## 已知问题
 
-1. **音频**：测试视频是 440Hz 正弦音，尚未配置 `AVAudioSession`；需用真实语音视频验证，并加 `.playback` 音频会话。
-2. **跟读交互**：目前是「单句循环」；你的反馈是更常用「播完自动暂停，按空格重播当前句」。Phase 1 改为默认自动暂停 + 空格/按钮重播。
-3. **Keychain**：代码已写，但 Phase 0 用启动环境变量注入凭据，未走真实保存流程。
-4. **本地网络权限**：免费签名重装会重置，需要重新点允许。
-5. **性能**：只测了 60s / 21MB 文件；1GB、长时间内存、Seek 延迟未测。
-6. **格式**：Phase 0 只有 MP4；MKV/H.265 在 Phase 2 引入 VLCKit/转封装。
-7. **临时 SMB**：1446 非标准端口、测试账号仅供本机验证；真实 NAS 用 445 + 正式账号。
+1. AI 翻译需要你在设置里填 Base URL/模型/API Key；代码与 mock 接口已验证，尚未用真实 Key 在真机跑。
+2. 免费签名重装会重置 iPad「本地网络」权限，需要重新点允许。
+3. 测试 SMB 是 Mac 上的 Python 服务；真实 NAS 的起播/Seek 速度还要再测。
+4. MKV/4K HEVC 10-bit/Opus/内嵌字幕不在本阶段；Phase 2 用 VLCKit/转封装/字幕提取。
+5. 跨视频词汇库、SQLite 持久化、复习流程是下一阶段产品化工作。
+## 下一步
 
-## 下一步（Phase 1）
-
-- 自动暂停 / 空格重播 / 上一句下一句；
-- AVAudioSession + 真实语音视频；
-- Keychain 真实保存、设置页连通性测试；
-- 1GB 文件的起播/Seek/内存验收；
-- 词表从字幕导入（KMP 核心）与本地 SQLite；
-- 之后再进入 MKV/H.265（VLCKit）和 Android。
+- 跨视频词汇库：按视频播放顺序聚合、去重、出现顺序排序；
+- SQLite 持久化（词汇/翻译/播放记录）；
+- 词卡英文释义、词性、复习流程；
+- 真实 NAS 与 1GB 文件测试；
+- Phase 2：MKV/H.265（VLCKit）+ 内嵌字幕提取；
+- Android（KMP 复用）。
 
 ## 许可
 
