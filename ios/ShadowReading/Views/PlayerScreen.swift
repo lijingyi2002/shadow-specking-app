@@ -97,6 +97,7 @@ final class PlayerViewModel: ObservableObject {
             error = lines.isEmpty ? "字幕解析结果为空" : nil
             applyCachedTranslations()
             vocabulary = SharedVocabulary.extract(from: lines)
+            persistVocabulary()
         } catch {
             self.error = "字幕加载失败：\(error.localizedDescription)"
         }
@@ -261,6 +262,7 @@ final class PlayerViewModel: ObservableObject {
             }
             translationMessage = "本地翻译完成"
             vocabulary = SharedVocabulary.extract(from: lines)
+            persistVocabulary()
         } catch {
             translationMessage = nil
             translationError = "本地翻译失败：\(error.localizedDescription)"
@@ -306,10 +308,22 @@ final class PlayerViewModel: ObservableObject {
             }
             translationMessage = "AI 翻译完成"
             vocabulary = SharedVocabulary.extract(from: lines)
+            persistVocabulary()
         } catch {
             translationMessage = nil
             translationError = error.localizedDescription
         }
+    }
+
+    private func persistVocabulary() {
+        guard !vocabulary.isEmpty else { return }
+        VocabularyStore.shared.saveVideo(
+            videoID: item.videoPath,
+            title: item.title,
+            path: item.videoPath,
+            lines: lines,
+            vocabulary: vocabulary
+        )
     }
 
     private func configureAudioSession() {

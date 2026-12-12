@@ -16,6 +16,7 @@
 - 自定义快捷键（默认对齐 DashPlayer：e 英文、c 中文、u 自动暂停；空格播放/暂停）；
 - Apple 本地字幕翻译（缓存）+ 可选 OpenAI 兼容 AI 翻译；
 - KMP 词汇抽取 + 播放页词汇列表 + 单词 Apple 本地中文释义；
+- SQLite 跨视频词汇工坊（按播放顺序聚合）、英文释义/词性、简单复习流程；
 - Kotlin commonTest 覆盖 SRT 解析；macOS arm64 测试通过。
 
 ## 目录

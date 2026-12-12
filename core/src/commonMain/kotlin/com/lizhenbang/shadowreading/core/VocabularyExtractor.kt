@@ -32,6 +32,8 @@ class VocabularyExtractor {
         "think", "thought", "take", "took", "taken", "give", "gave", "given", "let", "put", "tell",
         "told", "well", "also", "yeah", "yes", "oh", "hey", "hi", "hello", "okay", "ok", "please",
         "thank", "thanks", "sorry", "gonna", "wanna", "gotta", "um", "uh", "ah", "la", "na",
+        "everything", "something", "nothing", "anything", "everyone", "everybody", "someone",
+        "somebody", "anyone", "anybody", "morning", "evening", "during", "thing", "things",
     )
 
     fun extract(lines: List<String>): List<VocabWord> {

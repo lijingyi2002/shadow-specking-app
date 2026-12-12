@@ -97,6 +97,7 @@ MKV 的 10-bit HEVC、Opus 音频、内嵌字幕都超出 AVPlayer 能力，Phas
 - ⚠️ 剩余：真机本地网络权限在免费签名重装后会重置；测试 SMB 是本机 Python 服务，真实 NAS 速度需再测。
 - ✅ P2 地基：KMP `VocabularyExtractor`（顺序/去重/停用词/轻量归一）+ commonTest；播放页「词汇 N」列表；单词卡用 Apple 本地翻译显示中文含义（缓存）。
 - ✅ P2 词卡：Apple 本地单词释义 + 出现次数/原句/中文句；真机验收正常。
-- ⏳ P2 剩余：跨视频词汇库（按播放顺序聚合）、SQLite 持久化、词卡英文释义/词性、复习流程。
+- ✅ P2 基础：SQLite 跨视频词汇库（按视频播放顺序聚合）、词汇工坊入口、词卡英文释义/词性（dictionaryapi.dev）、简单复习流程（认识/不认识 + 间隔）。
+- ⏳ P2 后续：更完整的 SRS/发音/例句、词频/考试标签、收藏与片段。
 
 证据：`docs/evidence/phase1-final.jpg`、`phase1-autopause.jpg`、`phase1-translation.jpg`、`phase1-vocab.jpg`。

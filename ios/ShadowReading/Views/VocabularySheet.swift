@@ -78,6 +78,8 @@ struct WordMeaningSheet: View {
     @State private var translation: String?
     @State private var errorMessage: String?
     @State private var isLoading = false
+    @State private var senses: [DictionarySense] = []
+    @State private var dictionaryLoading = false
     @State private var config: TranslationSession.Configuration?
 
     var body: some View {
@@ -99,6 +101,38 @@ struct WordMeaningSheet: View {
                                 .font(.system(size: 18, design: .serif))
                             if let cn = entry.sentenceCN, !cn.isEmpty {
                                 Text(cn).font(.callout).foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    GroupBox("英文释义 / 词性") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if dictionaryLoading {
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                    Text("查词典中…")
+                                }
+                            } else if senses.isEmpty {
+                                Text("暂无英文释义（需要网络）")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(senses) { sense in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        if !sense.partOfSpeech.isEmpty {
+                                            Text(sense.partOfSpeech)
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(.orange)
+                                        }
+                                        Text(sense.definition).font(.callout)
+                                        if let example = sense.example, !example.isEmpty {
+                                            Text(example)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -147,6 +181,9 @@ struct WordMeaningSheet: View {
             }
             .task {
                 startTranslation()
+                dictionaryLoading = true
+                senses = await DictionaryService.lookup(entry.word)
+                dictionaryLoading = false
             }
         }
         .presentationDetents([.medium, .large])

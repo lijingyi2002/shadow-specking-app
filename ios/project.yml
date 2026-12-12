@@ -24,20 +24,21 @@ targets:
       - package: AMSMB2
       - framework: ../core/build/bin/iosArm64/debugFramework/SRTCore.framework
         embed: false
+      - sdk: libsqlite3.tbd
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lizhenbang.shadowreading
         PRODUCT_NAME: ShadowReading
-        CURRENT_PROJECT_VERSION: "2"
-        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "0.3.0"
         INFOPLIST_KEY_CFBundleDisplayName: 影子跟读
         ENABLE_PREVIEWS: YES
     info:
       path: ShadowReading/Info.plist
       properties:
         CFBundleDisplayName: 影子跟读
-        CFBundleShortVersionString: "0.2.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "0.3.0"
+        CFBundleVersion: "3"
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
