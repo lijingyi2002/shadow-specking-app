@@ -11,6 +11,11 @@ struct PlaybackItem: Identifiable {
     /// 本地视频时直接指向沙盒里的 SRT；SMB 视频为 nil。
     let localSubtitleURL: URL?
 
+    var needsVLC: Bool {
+        let ext = (videoPath as NSString).pathExtension.lowercased()
+        return ["mkv", "webm", "avi", "ts", "m2ts", "flv", "wmv"].contains(ext)
+    }
+
     init(title: String, videoPath: String, subtitlePath: String?, streamURL: URL, size: Int64, localSubtitleURL: URL? = nil) {
         self.title = title
         self.videoPath = videoPath
@@ -193,7 +198,9 @@ struct BrowserView: View {
             }
         }
         .fullScreenCover(item: $selected) { item in
-            if let client {
+            if item.needsVLC {
+                VLCPlayerScreen(item: item, settings: settings)
+            } else if let client {
                 PlayerScreen(item: item, client: client, settings: settings)
             }
         }

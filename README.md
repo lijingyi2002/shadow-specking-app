@@ -18,6 +18,7 @@
 - KMP 词汇抽取 + 播放页词汇列表 + 单词 Apple 本地中文释义；
 - SQLite 跨视频词汇工坊（按播放顺序聚合）、英文释义/词性、简单复习流程；
 - 播放历史/断点续播、倍速（0.5×~2×）、字幕时间轴 ±0.2s 调整；
+- MKV/HEVC 10-bit/Opus：VLCKit 引擎；内嵌字幕由 VLC 渲染（尚未接入学习层，见 `docs/PHASE2-VLC.md`）；
 - Kotlin commonTest 覆盖 SRT 解析；macOS arm64 测试通过。
 
 ## 目录

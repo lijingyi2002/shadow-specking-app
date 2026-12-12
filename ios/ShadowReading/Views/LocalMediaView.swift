@@ -99,7 +99,11 @@ struct LocalMediaView: View {
             }
             .task { load() }
             .fullScreenCover(item: $selected) { item in
-                PlayerScreen(item: item, client: nil, settings: settings)
+                if item.needsVLC {
+                    VLCPlayerScreen(item: item, settings: settings)
+                } else {
+                    PlayerScreen(item: item, client: nil, settings: settings)
+                }
             }
         }
     }
@@ -112,7 +116,7 @@ struct LocalMediaView: View {
                 includingPropertiesForKeys: [.fileSizeKey],
                 options: .skipsHiddenFiles
             )
-            let videoExtensions = Set(["mp4", "m4v", "mov"])
+            let videoExtensions = Set(["mp4", "m4v", "mov", "mkv", "webm", "avi", "ts", "m2ts", "flv", "wmv"])
             items = files
                 .filter { videoExtensions.contains($0.pathExtension.lowercased()) }
                 .map { url in

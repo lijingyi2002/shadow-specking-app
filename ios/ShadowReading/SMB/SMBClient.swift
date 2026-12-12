@@ -16,7 +16,7 @@ struct SMBItem: Identifiable, Hashable {
     }
 
     var isVideo: Bool {
-        ["mp4", "m4v", "mov"].contains(fileExtension)
+        ["mp4", "m4v", "mov", "mkv", "webm", "avi", "ts", "m2ts", "flv", "wmv"].contains(fileExtension)
     }
 
     var isSubtitle: Bool {
