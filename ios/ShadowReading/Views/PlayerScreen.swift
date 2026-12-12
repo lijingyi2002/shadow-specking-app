@@ -185,6 +185,9 @@ final class PlayerViewModel: ObservableObject {
 
     func seek(to line: SubtitleLine) {
         awaitingReplay = false
+        if let target = lines.firstIndex(where: { $0.id == line.id }) {
+            currentIndex = target
+        }
         isSeeking = true
         let target = CMTime(seconds: max(0, line.start + subtitleOffset + 0.01), preferredTimescale: 600)
         player.seek(
@@ -426,6 +429,27 @@ final class PlayerViewModel: ObservableObject {
         }
         if lines.isEmpty { return }
         let subtitleTime = seconds - subtitleOffset
+        // 先检查「上一句」是否已经越过句尾；否则 VLC/AVPlayer 时间一跳，
+        // 当前句会先变成下一句，自动暂停就会漏掉上一句。
+        let previousIndex = currentIndex
+        if mode == .autoPause,
+           player.timeControlStatus == .playing,
+           !awaitingReplay,
+           previousIndex >= 0, previousIndex < lines.count,
+           subtitleTime >= lines[previousIndex].end - 0.06 {
+            let end = lines[previousIndex].end + subtitleOffset
+            player.pause()
+            if seconds > end + 0.05 {
+                player.seek(
+                    to: CMTime(seconds: max(0, end), preferredTimescale: 600),
+                    toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
+                    toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
+                )
+            }
+            currentIndex = previousIndex
+            awaitingReplay = true
+            return
+        }
         if subtitleTime < (lines.first?.start ?? 0) {
             if currentIndex != -1 { currentIndex = -1 }
             return

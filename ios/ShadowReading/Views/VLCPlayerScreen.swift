@@ -32,6 +32,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private var lastSave: Double = 0
     private var restored = false
     private var extracting = false
+    private var started = false
 
     init(item: PlaybackItem, client: SMBClient?) {
         self.item = item
@@ -39,6 +40,12 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         super.init()
         let saved = UserDefaults.standard.double(forKey: "playback.rate")
         rate = saved > 0 ? Float(saved) : 1.0
+    }
+
+    /// 只执行一次：避免 SwiftUI 反复 init 时创建多个 VLC 播放器/提取任务。
+    func start() {
+        guard !started else { return }
+        started = true
         let media = VLCMedia(url: item.streamURL)
         media.addOption(":network-caching=1500")
         player.media = media
@@ -49,6 +56,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
         player.play()
         player.rate = rate
+        Diagnostics.log("VLC start \(item.title) size=\(item.size)")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             self?.restorePositionIfNeeded()
         }
@@ -68,6 +76,8 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     func stop() {
+        guard started else { return }
+        Diagnostics.log("VLC stop")
         saveHistory(force: true)
         player.stop()
         player.drawable = nil
@@ -90,20 +100,37 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     func replayCurrent() {
         guard let line = currentLine ?? lines.first else { return }
+        Diagnostics.log("replay line=\(line.id)")
         awaitingReplay = false
         seek(to: line.start + subtitleOffset)
         player.play()
         player.rate = rate
+        Diagnostics.log("VLC open \(item.title) size=\(item.size)")
+    }
+
+    func seekToLine(_ line: SubtitleLine) {
+        awaitingReplay = false
+        if let target = lines.firstIndex(where: { $0.id == line.id }) {
+            currentIndex = target
+        }
+        seek(to: line.start + subtitleOffset)
+        if !player.isPlaying {
+            player.play()
+            player.rate = rate
+        }
     }
 
     func jump(by offset: Int) {
         guard !lines.isEmpty else { return }
+        Diagnostics.log("jump offset=\(offset)")
         let base = currentIndex < 0 ? 0 : currentIndex
         let target = min(max(base + offset, 0), lines.count - 1)
         awaitingReplay = false
+        currentIndex = target
         seek(to: lines[target].start + subtitleOffset)
         player.play()
         player.rate = rate
+        Diagnostics.log("VLC open \(item.title) size=\(item.size)")
     }
 
     func setRate(_ value: Float) {
@@ -172,9 +199,18 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         seek(to: 0)
         player.play()
         player.rate = rate
+        Diagnostics.log("VLC open \(item.title) size=\(item.size)")
     }
 
-    func mediaPlayerTimeChanged(_ aNotification: Notification) {
+    nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        Task { @MainActor [weak self] in self?.handleTimeChanged() }
+    }
+
+    nonisolated func mediaPlayerStateChanged(_ aNotification: Notification) {
+        Task { @MainActor [weak self] in self?.handleStateChanged() }
+    }
+
+    private func handleTimeChanged() {
         let milliseconds = player.time.value?.doubleValue ?? 0
         let newTime = milliseconds / 1000
         currentTime = newTime
@@ -185,10 +221,11 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         saveHistory()
     }
 
-    func mediaPlayerStateChanged(_ aNotification: Notification) {
+    private func handleStateChanged() {
         isPlaying = player.isPlaying
         if player.state == .error {
             error = "VLC 播放失败（MKV/编码可能不受支持）"
+            Diagnostics.log("VLC error state")
         }
         if !restored, player.state == .playing {
             restorePositionIfNeeded()
@@ -205,33 +242,46 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private func extractEmbeddedSubtitles() async {
         guard !extracting else { return }
         extracting = true
+        Diagnostics.log("extract start \(item.title)")
         extractionStatus = "提取内嵌字幕…"
         defer { extracting = false }
         do {
             let data: Data
+            var temporaryFile: URL?
+            defer {
+                if let temporaryFile { try? FileManager.default.removeItem(at: temporaryFile) }
+            }
             if let client {
-                var fetched = Data()
-                var offset: Int64 = 0
                 let total = item.size > 0 ? item.size : (try? await client.size(path: item.videoPath)) ?? 0
+                let temp = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("mkv-extract-\(UUID().uuidString).mkv")
+                FileManager.default.createFile(atPath: temp.path, contents: nil)
+                let handle = try FileHandle(forWritingTo: temp)
+                temporaryFile = temp
+                var offset: Int64 = 0
                 let chunkSize: Int64 = 8 * 1024 * 1024
                 while offset < total {
                     let end = min(offset + chunkSize - 1, total - 1)
                     let part = try await client.read(path: item.videoPath, range: offset..<(end + 1))
                     if part.isEmpty { break }
-                    fetched.append(part)
+                    try handle.write(contentsOf: part)
                     offset += Int64(part.count)
                     extractionStatus = total > 0 ? "提取内嵌字幕 \(offset * 100 / total)%" : "提取内嵌字幕…"
                 }
-                data = fetched
+                try handle.close()
+                // 用文件映射解析，避免把 300MB 整段常驻内存；降低被系统杀掉的概率。
+                data = try Data(contentsOf: temp, options: .mappedIfSafe)
             } else if item.streamURL.isFileURL {
-                data = try Data(contentsOf: item.streamURL)
+                data = try Data(contentsOf: item.streamURL, options: .mappedIfSafe)
             } else {
                 extractionStatus = nil
                 return
             }
+            Diagnostics.log("extract data ready bytes=\(data.count)")
             let cues: [MKVCue] = await Task.detached(priority: .userInitiated) {
                 MKVSubtitleExtractor(data: data).extract()
             }.value
+            Diagnostics.log("extract cues=\(cues.count)")
             guard !cues.isEmpty else {
                 extractionStatus = "未找到可提取的文本字幕"
                 return
@@ -425,6 +475,22 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private func updateCurrentLine(at time: Double) {
         guard !lines.isEmpty else { return }
         let subtitleTime = time - subtitleOffset
+        let previousIndex = currentIndex
+        if mode == .autoPause,
+           player.isPlaying,
+           !awaitingReplay,
+           previousIndex >= 0, previousIndex < lines.count,
+           subtitleTime >= lines[previousIndex].end - 0.06 {
+            let end = lines[previousIndex].end + subtitleOffset
+            player.pause()
+            if time > end + 0.05 {
+                seek(to: max(0, end))
+            }
+            currentIndex = previousIndex
+            awaitingReplay = true
+            Diagnostics.log("autopause line=\(previousIndex) end=\(String(format: "%.2f", end))")
+            return
+        }
         if subtitleTime < (lines.first?.start ?? 0) {
             if currentIndex != -1 { currentIndex = -1 }
             return
@@ -487,8 +553,7 @@ struct VLCPlayerScreen: View {
                         showEnglish: model.showEnglish,
                         showChinese: model.showChinese,
                         onSeek: { line in
-                            model.seek(to: line.start + model.subtitleOffset)
-                            if !model.isPlaying { model.player.play() }
+                            model.seekToLine(line)
                         },
                         onPrevious: { model.jump(by: -1) },
                         onNext: { model.jump(by: 1) },
@@ -527,6 +592,7 @@ struct VLCPlayerScreen: View {
             VocabularySheet(entries: model.vocabulary, videoPath: model.item.videoPath)
         }
         .task {
+            model.start()
             if ProcessInfo.processInfo.environment["SMR_AUTOTRANSLATE"] == "1" {
                 appleTranslationConfig = TranslationSession.Configuration(
                     source: Locale.Language(identifier: "en"),
