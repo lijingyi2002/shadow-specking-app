@@ -92,7 +92,11 @@ MKV 的 10-bit HEVC、Opus 音频、内嵌字幕都超出 AVPlayer 能力，Phas
 - ✅ P0 真机：真实 `S01E03...mp4` 在 8.1s 自动暂停，提示空格重播；SMB 流式 Range 修复大文件整段读内存问题。
 - ✅ P1：Apple Translation 本地翻译真机跑通，78 句全部翻译并缓存；标题栏显示「本地翻译完成」。
 - ✅ P1：OpenAI 兼容 AI 翻译代码与设置项已接入（未用真实 Key 验证）。
-- ⏳ 待你验收：声音、空格键、一键关字幕、挡条拖动/缩放/透明度。
-- ⏳ P2：KMP 词汇抽取 + 中文释义 + SQLite 尚未开始。
+- ✅ P0 二次验收：声音正常；右侧台本改为「保留窗口、只隐藏字幕文本」；一键关字幕与台本独立开关。
+- ⏳ 键位/跳句延迟：空格/左右键已能正确重播/切句，但 SMB 临时测试服务下 Seek 约 1s、音视频短暂卡顿；先记录，后续用真实 NAS/优化 Range 预取验证。
+- ✅ P2 地基：KMP `VocabularyExtractor`（顺序/去重/停用词/轻量归一）+ commonTest；播放页「词汇 N」列表；单词卡用 Apple 本地翻译显示中文含义（缓存）。
+- ⏳ P2 剩余：跨视频词汇库（播放顺序聚合）、SQLite 持久化、词卡英文释义/词性、复习流程。
+
+证据：`docs/evidence/ipad-p0-stream.png`、`ipad-translate-1.png`、`ipad-custom-player2.png`、`ipad-vocab-entry.png`。
 
 证据：`docs/evidence/ipad-p0-stream.png`、`ipad-translate-1.png`。

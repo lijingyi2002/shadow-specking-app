@@ -12,6 +12,9 @@
 - App 内 localhost HTTP Range 服务把 SMB 文件喂给 AVPlayer，视频可播放、可拖动；
 - KMP（Kotlin 2.5.0）共享 `SRTParser` 编译成 iOS 静态 framework，SwiftUI 实际调用；
 - 双语 SRT 解析、当前句高亮、逐句台本、点句跳转、单句循环；
+- 自动暂停 + 空格/按钮重播、一键关字幕、可拖动/缩放/调透明度的硬字幕挡条；
+- Apple 本地字幕翻译（缓存）+ 可选 OpenAI 兼容 AI 翻译；
+- KMP 词汇抽取 + 播放页词汇列表 + 单词 Apple 本地中文释义；
 - Kotlin commonTest 覆盖 SRT 解析；macOS arm64 测试通过。
 
 ## 目录

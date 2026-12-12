@@ -33,6 +33,7 @@ final class PlayerViewModel: ObservableObject {
     private var timeObserver: Any?
 
     @Published var lines: [SubtitleLine] = []
+    @Published var vocabulary: [VocabEntry] = []
     @Published var currentIndex: Int = -1
     @Published var currentTime: Double = 0
     @Published var mode: PlaybackMode = .autoPause
@@ -40,6 +41,9 @@ final class PlayerViewModel: ObservableObject {
     @Published var subtitlesHidden = false
     @Published var awaitingReplay = false
     @Published var error: String?
+    @Published var isPlaying = false
+    @Published var isSeeking = false
+    @Published var duration: Double = 0
     @Published var translating = false
     @Published var translationMessage: String?
     @Published var translationError: String?
@@ -87,6 +91,7 @@ final class PlayerViewModel: ObservableObject {
             lines = SharedSRT.parse(text)
             error = lines.isEmpty ? "字幕解析结果为空" : nil
             applyCachedTranslations()
+            vocabulary = SharedVocabulary.extract(from: lines)
         } catch {
             self.error = "字幕加载失败：\(error.localizedDescription)"
         }
@@ -95,6 +100,30 @@ final class PlayerViewModel: ObservableObject {
     func play() {
         awaitingReplay = false
         player.play()
+    }
+
+    func togglePlay() {
+        if awaitingReplay {
+            replayCurrent()
+            return
+        }
+        if player.timeControlStatus == .playing {
+            player.pause()
+        } else {
+            player.play()
+        }
+    }
+
+    func seek(toTime time: Double) {
+        awaitingReplay = false
+        isSeeking = true
+        player.seek(
+            to: CMTime(seconds: max(0, time), preferredTimescale: 600),
+            toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
+            toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
+        ) { [weak self] _ in
+            Task { @MainActor in self?.isSeeking = false }
+        }
     }
 
     func stop() {
@@ -113,12 +142,18 @@ final class PlayerViewModel: ObservableObject {
 
     func seek(to line: SubtitleLine) {
         awaitingReplay = false
+        isSeeking = true
+        let target = CMTime(seconds: max(0, line.start + 0.01), preferredTimescale: 600)
         player.seek(
-            to: CMTime(seconds: max(0, line.start + 0.01), preferredTimescale: 600),
-            toleranceBefore: .zero,
-            toleranceAfter: .zero
-        )
-        player.play()
+            to: target,
+            toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
+            toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.isSeeking = false
+                self?.player.play()
+            }
+        }
     }
 
     func replayCurrent() {
@@ -195,6 +230,7 @@ final class PlayerViewModel: ObservableObject {
                 translationMessage = "本地翻译 \(done)/\(pending.count)"
             }
             translationMessage = "本地翻译完成"
+            vocabulary = SharedVocabulary.extract(from: lines)
         } catch {
             translationMessage = nil
             translationError = "本地翻译失败：\(error.localizedDescription)"
@@ -239,6 +275,7 @@ final class PlayerViewModel: ObservableObject {
                 )
             }
             translationMessage = "AI 翻译完成"
+            vocabulary = SharedVocabulary.extract(from: lines)
         } catch {
             translationMessage = nil
             translationError = error.localizedDescription
@@ -254,6 +291,10 @@ final class PlayerViewModel: ObservableObject {
     private func tick(seconds: Double) {
         guard seconds.isFinite else { return }
         currentTime = seconds
+        isPlaying = player.timeControlStatus == .playing
+        if let itemDuration = player.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
+            duration = itemDuration
+        }
         if lines.isEmpty { return }
         if seconds < (lines.first?.start ?? 0) {
             if currentIndex != -1 { currentIndex = -1 }
@@ -300,7 +341,10 @@ struct PlayerScreen: View {
     @AppStorage("hardsubMask.w") private var maskWidth = 0.92
     @AppStorage("hardsubMask.h") private var maskHeight = 0.13
     @AppStorage("hardsubMask.opacity") private var maskOpacity = 1.0
+    @AppStorage("subtitles.hideTranscriptToo") private var hideTranscriptToo = false
     @State private var showMaskSettings = false
+    @State private var showTranscript = true
+    @State private var showVocabulary = false
 
     init(item: PlaybackItem, client: SMBClient, settings: SettingsStore) {
         _model = StateObject(wrappedValue: PlayerViewModel(item: item, client: client))
@@ -312,29 +356,29 @@ struct PlayerScreen: View {
             header
             HStack(spacing: 0) {
                 videoPane
-                Divider().overlay(Color.white.opacity(0.08))
-                transcriptPane
-                    .frame(width: 380)
+                if showTranscript {
+                    Divider().overlay(Color.white.opacity(0.08))
+                    transcriptPane
+                        .frame(width: 380)
+                }
             }
         }
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .statusBarHidden()
-        .focusable()
-        .onKeyPress(.space) {
-            model.replayCurrent()
-            return .handled
-        }
-        .onKeyPress(.leftArrow) {
-            model.jump(by: -1)
-            return .handled
-        }
-        .onKeyPress(.rightArrow) {
-            model.jump(by: 1)
-            return .handled
-        }
+        .background(
+            KeyboardShortcuts(
+                onReplay: { model.replayCurrent() },
+                onPrevious: { model.jump(by: -1) },
+                onNext: { model.jump(by: 1) }
+            )
+            .frame(width: 0, height: 0)
+        )
         .sheet(isPresented: $showMaskSettings) {
             maskSettingsSheet
+        }
+        .sheet(isPresented: $showVocabulary) {
+            VocabularySheet(entries: model.vocabulary, videoPath: model.item.videoPath)
         }
         .translationTask(appleTranslationConfig) { session in
             await model.translateWithApple(session)
@@ -412,13 +456,26 @@ struct PlayerScreen: View {
             }
             .menuOrder(.fixed)
 
-            Button {
-                model.subtitlesHidden.toggle()
+            Menu {
+                Toggle("显示字幕", isOn: Binding(
+                    get: { !model.subtitlesHidden },
+                    set: { model.subtitlesHidden = !$0 }
+                ))
+                Toggle("一键关字幕时同时隐藏右侧字幕文本", isOn: $hideTranscriptToo)
+                Toggle("显示右侧台本", isOn: $showTranscript)
             } label: {
-                Label("一键关字幕", systemImage: model.subtitlesHidden ? "eye.slash" : "eye")
+                Label("字幕", systemImage: model.subtitlesHidden ? "eye.slash" : "eye")
                     .labelStyle(.iconOnly)
             }
             .help(model.subtitlesHidden ? "显示字幕" : "一键关闭字幕")
+
+            Button {
+                showVocabulary = true
+            } label: {
+                Label("词汇 \(model.vocabulary.count)", systemImage: "text.book.closed")
+                    .font(.caption)
+            }
+            .disabled(model.vocabulary.isEmpty)
 
             Menu {
                 Button("Apple 本地翻译") {
@@ -441,6 +498,15 @@ struct PlayerScreen: View {
                 }
             }
             .disabled(model.translating)
+
+            if !showTranscript {
+                Button {
+                    showTranscript = true
+                } label: {
+                    Label("台本", systemImage: "sidebar.right")
+                        .font(.caption)
+                }
+            }
 
             Menu {
                 Toggle("显示遮挡条", isOn: $maskEnabled)
@@ -479,8 +545,10 @@ struct PlayerScreen: View {
     private var videoPane: some View {
         ZStack(alignment: .bottom) {
             Color.black
-            VideoPlayer(player: model.player)
+            PlayerLayerView(player: model.player)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onTapGesture { model.togglePlay() }
 
             if maskEnabled {
                 HardsubMaskView(
@@ -504,7 +572,17 @@ struct PlayerScreen: View {
             if !model.subtitlesHidden {
                 subtitleOverlay
                     .padding(.horizontal, 24)
-                    .padding(.bottom, 70)
+                    .padding(.bottom, 96)
+            }
+
+            controlsOverlay
+
+            if model.isSeeking {
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(.orange)
+                    .padding(18)
+                    .background(.black.opacity(0.55), in: Circle())
             }
 
             if model.awaitingReplay {
@@ -549,6 +627,44 @@ struct PlayerScreen: View {
         }
     }
 
+    private var controlsOverlay: some View {
+        VStack {
+            Spacer()
+            HStack(spacing: 12) {
+                Button {
+                    model.togglePlay()
+                } label: {
+                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title3)
+                        .frame(width: 34, height: 34)
+                        .background(.black.opacity(0.55), in: Circle())
+                }
+                Text(formatTime(model.currentTime))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 46)
+                Slider(
+                    value: Binding(
+                        get: { min(model.currentTime, max(model.duration, 1)) },
+                        set: { model.seek(toTime: $0) }
+                    ),
+                    in: 0...max(model.duration, 1)
+                )
+                .tint(.orange)
+                Text(formatTime(model.duration))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 46)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(
+                LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+            )
+        }
+        .allowsHitTesting(true)
+    }
+
     private var transcriptPane: some View {
         VStack(spacing: 0) {
             HStack {
@@ -561,9 +677,22 @@ struct PlayerScreen: View {
                 Spacer()
                 Button { model.jump(by: -1) } label: { Image(systemName: "chevron.up") }
                 Button { model.jump(by: 1) } label: { Image(systemName: "chevron.down") }
+                Button { showTranscript = false } label: { Image(systemName: "xmark") }
             }
             .padding(14)
             Divider().overlay(Color.white.opacity(0.08))
+            if model.subtitlesHidden && hideTranscriptToo {
+                VStack(spacing: 10) {
+                    Image(systemName: "eye.slash")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                    Text("字幕已隐藏").font(.subheadline)
+                    Button("恢复字幕") { model.subtitlesHidden = false }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 4) {
@@ -609,6 +738,7 @@ struct PlayerScreen: View {
                         proxy.scrollTo(model.lines[index].id, anchor: .center)
                     }
                 }
+            }
             }
         }
         .background(Color(white: 0.08))
