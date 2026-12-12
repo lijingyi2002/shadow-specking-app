@@ -36,6 +36,10 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private var pendingNavigationIndex: Int?
     private var pendingDeadline: Date?
     private var pollTimer: Timer?
+    private var stressTask: Task<Void, Never>?
+    private let lineBoundaryTolerance: Double = 0.25
+    private var navigationGraceUntil: Date?
+    private var lastSubtitleTime: Double = 0
 
     init(item: PlaybackItem, client: SMBClient?) {
         self.item = item
@@ -65,6 +69,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
         Diagnostics.log("VLC start \(item.title) size=\(item.size)")
+        startStressIfRequested()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             self?.restorePositionIfNeeded()
         }
@@ -87,6 +92,8 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         guard started else { return }
         pollTimer?.invalidate()
         pollTimer = nil
+        stressTask?.cancel()
+        stressTask = nil
         Diagnostics.log("VLC stop")
         saveHistory(force: true)
         player.stop()
@@ -490,6 +497,111 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         updateCurrentLine(at: currentTime)
     }
 
+    // MARK: - 诊断压力测试（只记录，不改变跳转实现）
+
+    private func startStressIfRequested() {
+        guard ProcessInfo.processInfo.environment["SMR_NAV_STRESS"] == "1",
+              stressTask == nil else { return }
+        stressTask = Task { @MainActor [weak self] in
+            await self?.runNavigationStress()
+        }
+    }
+
+    private func stressLog(_ text: String) {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        guard let docs else { return }
+        let url = docs.appendingPathComponent("navigation-stress.log")
+        let formatter = ISO8601DateFormatter()
+        let line = "[\(formatter.string(from: Date()))] \(text)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        if FileManager.default.fileExists(atPath: url.path), let handle = try? FileHandle(forWritingTo: url) {
+            try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
+        }
+    }
+
+    private func runNavigationStress() async {
+        while lines.isEmpty {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if Task.isCancelled { return }
+        }
+        // 等播放器真正开始走时间，避免 time=0 时的首跳被误判为失败。
+        for _ in 0..<30 {
+            if player.isPlaying, rawTime() > 2.0 { break }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let count = max(1, Int(ProcessInfo.processInfo.environment["SMR_NAV_STRESS_COUNT"] ?? "12") ?? 12)
+        let mode = ProcessInfo.processInfo.environment["SMR_NAV_STRESS_MODE"] ?? "mixed"
+        let plan: [(String, Int)]
+        switch mode {
+        case "next":
+            plan = [("next", 1)]
+        case "prev":
+            plan = [("prev", -1)]
+        case "multi":
+            plan = [("next3", 3), ("next", 1), ("prev3", -3), ("prev", -1)]
+        default:
+            plan = [
+                ("next", 1), ("next", 1), ("next", 1), ("prev", -1),
+                ("next3", 3), ("next", 1), ("prev", -1), ("next", 1),
+                ("next", 1), ("prev", -1), ("next3", 3), ("next", 1),
+            ]
+        }
+        if mode == "prev" {
+            // 先往前推 10 句，避免在开头无法继续上一句。
+            for _ in 0..<10 {
+                jump(by: 1)
+                try? await Task.sleep(nanoseconds: 700_000_000)
+            }
+        }
+        stressLog("BEGIN mode=\(mode) count=\(count) lines=\(lines.count)")
+        for index in 0..<count {
+            if Task.isCancelled { break }
+            let (name, delta) = plan[index % plan.count]
+            let base = currentIndex < 0 ? 0 : currentIndex
+            let target = min(max(base + delta, 0), lines.count - 1)
+            let beforeTime = rawTime()
+            stressLog("ACTION i=\(index) name=\(name) beforeIndex=\(currentIndex) target=\(target) beforeTime=\(fmt(beforeTime)) pending=\(pendingDescription()) playing=\(player.isPlaying) state=\(player.state.rawValue)")
+            jump(by: delta)
+            var lastDelay = 0.0
+            for delay in [0.0, 0.25, 0.5, 1.0, 2.0, 3.0] {
+                let wait = delay - lastDelay
+                if wait > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                }
+                lastDelay = delay
+                stressLog("SAMPLE i=\(index) delay=\(fmt(delay)) time=\(fmt(rawTime())) index=\(currentIndex) pending=\(pendingDescription()) awaiting=\(awaitingReplay) playing=\(player.isPlaying)")
+            }
+            let finalIndex = currentIndex
+            let finalTime = rawTime()
+            let targetStart = lines[target].start + subtitleOffset
+            if finalIndex != target || finalTime < targetStart - 2.0 {
+                stressLog("MISMATCH i=\(index) target=\(target) finalIndex=\(finalIndex) targetStart=\(fmt(targetStart)) finalTime=\(fmt(finalTime))")
+            }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        stressLog("END")
+    }
+
+    private func rawTime() -> Double {
+        (player.time.value?.doubleValue ?? 0) / 1000
+    }
+
+    private func fmt(_ value: Double) -> String {
+        String(format: "%.3f", value)
+    }
+
+    private func pendingDescription() -> String {
+        if let pending = pendingNavigationIndex {
+            return "\(pending)"
+        }
+        return "-"
+    }
+
     private func pollTime() {
         guard started else { return }
         let milliseconds = player.time.value?.doubleValue ?? 0
@@ -507,9 +619,10 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     private func lineIndex(at time: Double) -> Int {
         guard !lines.isEmpty else { return -1 }
-        if time < (lines.first?.start ?? 0) { return -1 }
+        let adjusted = time + lineBoundaryTolerance
+        if adjusted < (lines.first?.start ?? 0) { return -1 }
         var index = 0
-        for (offset, line) in lines.enumerated() where line.start <= time {
+        for (offset, line) in lines.enumerated() where line.start <= adjusted {
             index = offset
         }
         return index
@@ -524,42 +637,54 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
             let reached = abs(time - targetStart) <= 1.5
             let timedOut = pendingDeadline.map { Date() >= $0 } ?? false
             if reached || timedOut {
-                currentIndex = reached ? pending : lineIndex(at: time)
+                // 超时也不回退到旧句；保持目标句，交给后续播放/重试修正。
+                currentIndex = pending
                 pendingNavigationIndex = nil
                 pendingDeadline = nil
+                navigationGraceUntil = Date().addingTimeInterval(0.7)
+                lastSubtitleTime = subtitleTime
                 Diagnostics.log("pending cleared target=\(pending) reached=\(reached) timedOut=\(timedOut) time=\(String(format: "%.2f", time))")
-                if timedOut && !reached {
-                    // 超时后这一拍不做自动暂停，避免用旧时间误判句尾。
-                    return
-                }
+                return
             } else {
                 return
             }
         }
+        // Seek 后 VLC 的时间可能抖回 10~100ms；给当前句一个稳定窗口，
+        // 窗口内只更新时间显示，不允许回退/触发自动暂停。
+        if let grace = navigationGraceUntil {
+            if Date() < grace {
+                let computed = lineIndex(at: subtitleTime)
+                if computed > currentIndex { currentIndex = computed }
+                lastSubtitleTime = subtitleTime
+                return
+            }
+            navigationGraceUntil = nil
+        }
         let previousIndex = currentIndex
+        let previousObserved = lastSubtitleTime
+        lastSubtitleTime = subtitleTime
         if mode == .autoPause,
            player.isPlaying,
            !awaitingReplay,
-           previousIndex >= 0, previousIndex < lines.count,
-           subtitleTime >= lines[previousIndex].end - 0.06 {
+           previousIndex >= 0, previousIndex < lines.count {
             let end = lines[previousIndex].end + subtitleOffset
-            player.pause()
-            if time > end + 0.05 {
-                rawSeek(to: max(0, end))
+            // 只在“向前跨过句尾”时暂停；时间抖回/倒退不触发。
+            if previousObserved < end + 0.02, subtitleTime >= end - 0.06 {
+                player.pause()
+                if time > end + 0.05 {
+                    rawSeek(to: max(0, end))
+                }
+                currentIndex = previousIndex
+                awaitingReplay = true
+                Diagnostics.log("autopause line=\(previousIndex) end=\(String(format: "%.2f", end))")
+                return
             }
-            currentIndex = previousIndex
-            awaitingReplay = true
-            Diagnostics.log("autopause line=\(previousIndex) end=\(String(format: "%.2f", end))")
-            return
         }
-        if subtitleTime < (lines.first?.start ?? 0) {
+        if subtitleTime + lineBoundaryTolerance < (lines.first?.start ?? 0) {
             if currentIndex != -1 { currentIndex = -1 }
             return
         }
-        var index = lines.count - 1
-        for (offset, line) in lines.enumerated() where line.start <= subtitleTime {
-            index = offset
-        }
+        let index = lineIndex(at: subtitleTime)
         if index != currentIndex {
             currentIndex = index
             awaitingReplay = false
