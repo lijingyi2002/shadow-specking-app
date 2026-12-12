@@ -27,9 +27,9 @@ class VocabularyExtractorTest {
     }
 
     @Test
-    fun doesNotTruncateIngNouns() {
+    fun doesNotTruncateIngWords() {
         val words = extractor.extract(listOf("everything something morning spring"))
-        assertEquals(listOf("spring"), words.map { it.word })
+        assertEquals(listOf("everything", "something", "morning", "spring"), words.map { it.word })
     }
 
     @Test

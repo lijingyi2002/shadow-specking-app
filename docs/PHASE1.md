@@ -101,3 +101,8 @@ MKV 的 10-bit HEVC、Opus 音频、内嵌字幕都超出 AVPlayer 能力，Phas
 - ⏳ P2 后续：更完整的 SRS/发音/例句、词频/考试标签、收藏与片段。
 
 证据：`docs/evidence/phase1-final.jpg`、`phase1-autopause.jpg`、`phase1-translation.jpg`、`phase1-vocab.jpg`。
+
+## 待单独澄清（2026-12-12）
+
+- 复习流程：当前只是占位式「认识/不认识 + 间隔 1/2/4…天」；用户明确表示后面要单独澄清复习需求，先不做深。
+- 词汇归一：已修复 `everything -> everyth` 的截断；只在能确认原形时归一，`everything` 保留为正常词汇。

@@ -29,16 +29,16 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lizhenbang.shadowreading
         PRODUCT_NAME: ShadowReading
-        CURRENT_PROJECT_VERSION: "3"
-        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "4"
+        MARKETING_VERSION: "0.3.1"
         INFOPLIST_KEY_CFBundleDisplayName: 影子跟读
         ENABLE_PREVIEWS: YES
     info:
       path: ShadowReading/Info.plist
       properties:
         CFBundleDisplayName: 影子跟读
-        CFBundleShortVersionString: "0.3.0"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "0.3.1"
+        CFBundleVersion: "4"
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
