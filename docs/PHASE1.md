@@ -93,9 +93,11 @@ MKV 的 10-bit HEVC、Opus 音频、内嵌字幕都超出 AVPlayer 能力，Phas
 - ✅ P1：Apple Translation 本地翻译真机跑通，78 句全部翻译并缓存；标题栏显示「本地翻译完成」。
 - ✅ P1：OpenAI 兼容 AI 翻译代码与设置项已接入（未用真实 Key 验证）。
 - ✅ P0 二次验收：声音正常；右侧台本改为「保留窗口、只隐藏字幕文本」；一键关字幕与台本独立开关。
-- ⏳ 键位/跳句延迟：空格/左右键已能正确重播/切句，但 SMB 临时测试服务下 Seek 约 1s、音视频短暂卡顿；先记录，后续用真实 NAS/优化 Range 预取验证。
+- ✅ 键位/跳句：自绘播放器 + UIKeyCommand 后，空格重播、左/右切句均正常；加入 2MB 对齐读块缓存后，真机复测「明显变快」。
+- ⚠️ 剩余：真机本地网络权限在免费签名重装后会重置；测试 SMB 是本机 Python 服务，真实 NAS 速度需再测。
 - ✅ P2 地基：KMP `VocabularyExtractor`（顺序/去重/停用词/轻量归一）+ commonTest；播放页「词汇 N」列表；单词卡用 Apple 本地翻译显示中文含义（缓存）。
-- ⏳ P2 剩余：跨视频词汇库（播放顺序聚合）、SQLite 持久化、词卡英文释义/词性、复习流程。
+- ✅ P2 词卡：Apple 本地单词释义 + 出现次数/原句/中文句；真机验收正常。
+- ⏳ P2 剩余：跨视频词汇库（按播放顺序聚合）、SQLite 持久化、词卡英文释义/词性、复习流程。
 
 证据：`docs/evidence/ipad-p0-stream.png`、`ipad-translate-1.png`、`ipad-custom-player2.png`、`ipad-vocab-entry.png`。
 

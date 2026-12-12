@@ -10,6 +10,7 @@ final class LocalRangeServer {
         let path: String
         let size: Int64
         let contentType: String
+        let cache: RangeCache
     }
 
     private let listener: NWListener
@@ -68,7 +69,13 @@ final class LocalRangeServer {
         default: contentType = "application/octet-stream"
         }
         lock.lock()
-        sources[token] = Source(client: client, path: path, size: size, contentType: contentType)
+        sources[token] = Source(
+            client: client,
+            path: path,
+            size: size,
+            contentType: contentType,
+            cache: RangeCache(totalSize: size)
+        )
         lock.unlock()
         guard port != 0, let url = URL(string: "http://localhost:\(port)/v/\(token)") else { return nil }
         return url
@@ -206,16 +213,30 @@ final class LocalRangeServer {
     }
 
 
-    /// 按块读取并发送，避免把 100MB+ 的 Range 一次性读进内存。
+    /// 按 2MB 对齐块读取并发送；读过的块缓存起来，Seek/重播时不再重复走 SMB。
     private func streamBody(connection: NWConnection, source: Source, start: Int64, end: Int64) async throws {
-        let chunkSize: Int64 = 2 * 1024 * 1024
+        let chunkSize = RangeCache.chunkSize
         var cursor = start
         while cursor <= end {
-            let chunkEnd = min(cursor + chunkSize - 1, end)
-            let data = try await source.client.read(path: source.path, range: cursor..<(chunkEnd + 1))
-            if data.isEmpty { break }
-            try await send(data, on: connection)
-            cursor = chunkEnd + 1
+            let chunkStart = (cursor / chunkSize) * chunkSize
+            let chunkEnd = min(chunkStart + chunkSize - 1, source.size - 1)
+            let chunk: Data
+            if let cached = source.cache.get(chunkStart) {
+                chunk = cached
+            } else {
+                let fetched = try await source.client.read(
+                    path: source.path,
+                    range: chunkStart..<(chunkEnd + 1)
+                )
+                if fetched.isEmpty { break }
+                source.cache.put(chunkStart, fetched)
+                chunk = fetched
+            }
+            let lower = Int(cursor - chunkStart)
+            let upper = Int(min(end, chunkEnd) - chunkStart + 1)
+            guard lower < upper, upper <= chunk.count else { break }
+            try await send(chunk.subdata(in: lower..<upper), on: connection)
+            cursor = min(end, chunkEnd) + 1
         }
     }
 
@@ -243,5 +264,42 @@ final class LocalRangeServer {
         }
         let response = "HTTP/1.1 \(text)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+    }
+}
+
+
+/// 播放器按块读取的缓存，避免对同一段视频反复走 SMB。
+final class RangeCache {
+    static let chunkSize: Int64 = 2 * 1024 * 1024
+    private let maxBytes: Int
+    private let lock = NSLock()
+    private var chunks: [Int64: Data] = [:]
+    private var order: [Int64] = []
+    private var totalBytes = 0
+
+    init(totalSize: Int64) {
+        // 小文件（<=300MB）基本可以全缓存；大文件保留 256MB 热数据。
+        maxBytes = Int(min(totalSize, 300 * 1024 * 1024))
+    }
+
+    func get(_ chunkStart: Int64) -> Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return chunks[chunkStart]
+    }
+
+    func put(_ chunkStart: Int64, _ data: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard chunks[chunkStart] == nil else { return }
+        while totalBytes + data.count > maxBytes, let oldest = order.first {
+            order.removeFirst()
+            if let removed = chunks.removeValue(forKey: oldest) {
+                totalBytes -= removed.count
+            }
+        }
+        chunks[chunkStart] = data
+        order.append(chunkStart)
+        totalBytes += data.count
     }
 }
