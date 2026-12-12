@@ -6,7 +6,7 @@ struct SubtitleLine: Identifiable, Equatable {
     let start: Double
     let end: Double
     let en: String
-    let cn: String?
+    var cn: String?
 }
 
 enum SRTParser {

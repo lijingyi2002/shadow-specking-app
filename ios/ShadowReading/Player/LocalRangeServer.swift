@@ -167,14 +167,17 @@ final class LocalRangeServer {
         print("[Range] \(start)-\(end)/\(source.size) path=\(source.path)")
         Task {
             do {
-                let data = try await source.client.read(path: source.path, range: start..<(end + 1))
-                connection.send(content: headerBytes, completion: .contentProcessed { sendError in
-                    guard sendError == nil else { connection.cancel(); return }
-                    connection.send(content: data, completion: .contentProcessed { _ in connection.cancel() })
-                })
+                try await self.send(headerBytes, on: connection)
+                try await self.streamBody(
+                    connection: connection,
+                    source: source,
+                    start: start,
+                    end: end
+                )
+                connection.cancel()
             } catch {
                 print("[Range] read failed: \(error.localizedDescription)")
-                self.sendStatus(connection, code: 502)
+                connection.cancel()
             }
         }
     }
@@ -200,6 +203,34 @@ final class LocalRangeServer {
         let end = endText.isEmpty ? size - 1 : (Int64(endText) ?? -1)
         guard start >= 0, start < size, end >= start else { return .invalid }
         return .range(start: start, end: min(end, size - 1))
+    }
+
+
+    /// 按块读取并发送，避免把 100MB+ 的 Range 一次性读进内存。
+    private func streamBody(connection: NWConnection, source: Source, start: Int64, end: Int64) async throws {
+        let chunkSize: Int64 = 2 * 1024 * 1024
+        var cursor = start
+        while cursor <= end {
+            let chunkEnd = min(cursor + chunkSize - 1, end)
+            let data = try await source.client.read(path: source.path, range: cursor..<(chunkEnd + 1))
+            if data.isEmpty { break }
+            try await send(data, on: connection)
+            cursor = chunkEnd + 1
+        }
+    }
+
+    @discardableResult
+    private func send(_ data: Data, on connection: NWConnection) async throws -> Bool {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            connection.send(content: data, completion: .contentProcessed { error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            })
+        }
+        return true
     }
 
     private func sendStatus(_ connection: NWConnection, code: Int) {

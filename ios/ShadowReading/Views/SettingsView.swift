@@ -51,6 +51,25 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle("启用 AI 翻译", isOn: $settings.aiTranslationEnabled)
+                TextField("Base URL", text: $settings.aiBaseURL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                TextField("模型", text: $settings.aiModel)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                SecureField("API Key", text: $settings.aiAPIKey)
+                Text("默认用 Apple 本地翻译；配置 AI 后可在播放页选择 AI 翻译。Key 只存 Keychain。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } header: {
+                Text("AI 翻译（可选）")
+            } footer: {
+                Text("兼容 DeepSeek / OpenAI / 自建 /v1/chat/completions 接口。")
+            }
+
+            Section {
                 Button("填入 Phase 0 演示配置") {
                     settings.host = "192.168.1.20"
                     settings.port = "1446"

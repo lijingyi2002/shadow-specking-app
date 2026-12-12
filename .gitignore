@@ -9,3 +9,5 @@ vendor/AMSMB2/.build/
 media/
 *.xcuserstate
 .DS_Store
+
+test_source/

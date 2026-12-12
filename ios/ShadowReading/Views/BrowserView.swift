@@ -103,7 +103,7 @@ struct BrowserView: View {
         }
         .fullScreenCover(item: $selected) { item in
             if let client {
-                PlayerScreen(item: item, client: client)
+                PlayerScreen(item: item, client: client, settings: settings)
             }
         }
         .task { await reload() }
@@ -158,7 +158,12 @@ struct BrowserView: View {
     private func autoOpenIfRequested() async {
         guard !autoOpened,
               ProcessInfo.processInfo.environment["SMR_AUTOPLAY"] == "1",
-              let video = items.first(where: { $0.isVideo }) else { return }
+              let video = items.first(where: { item in
+                  guard item.isVideo else { return false }
+                  guard let name = ProcessInfo.processInfo.environment["SMR_AUTOPLAY_NAME"],
+                        !name.isEmpty else { return true }
+                  return item.name.localizedCaseInsensitiveContains(name)
+              }) else { return }
         autoOpened = true
         await open(video)
     }

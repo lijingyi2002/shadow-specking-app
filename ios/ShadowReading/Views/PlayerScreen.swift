@@ -1,6 +1,29 @@
 import AVFoundation
 import AVKit
 import SwiftUI
+import Translation
+
+enum PlaybackMode: String, CaseIterable {
+    case autoPause
+    case continuous
+    case loopSentence
+
+    var title: String {
+        switch self {
+        case .autoPause: return "自动暂停"
+        case .continuous: return "连续播放"
+        case .loopSentence: return "单句循环"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .autoPause: return "pause.circle"
+        case .continuous: return "play.circle"
+        case .loopSentence: return "repeat.1.circle"
+        }
+    }
+}
 
 @MainActor
 final class PlayerViewModel: ObservableObject {
@@ -12,15 +35,22 @@ final class PlayerViewModel: ObservableObject {
     @Published var lines: [SubtitleLine] = []
     @Published var currentIndex: Int = -1
     @Published var currentTime: Double = 0
-    @Published var loopSentence = false
+    @Published var mode: PlaybackMode = .autoPause
     @Published var showChinese = true
+    @Published var subtitlesHidden = false
+    @Published var awaitingReplay = false
     @Published var error: String?
+    @Published var translating = false
+    @Published var translationMessage: String?
+    @Published var translationError: String?
 
     init(item: PlaybackItem, client: SMBClient) {
         self.item = item
         self.client = client
         self.player = AVPlayer(url: item.streamURL)
         player.automaticallyWaitsToMinimizeStalling = true
+        player.actionAtItemEnd = .pause
+        configureAudioSession()
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.1, preferredTimescale: 600),
             queue: .main
@@ -56,12 +86,14 @@ final class PlayerViewModel: ObservableObject {
             }
             lines = SharedSRT.parse(text)
             error = lines.isEmpty ? "字幕解析结果为空" : nil
+            applyCachedTranslations()
         } catch {
             self.error = "字幕加载失败：\(error.localizedDescription)"
         }
     }
 
     func play() {
+        awaitingReplay = false
         player.play()
     }
 
@@ -71,9 +103,16 @@ final class PlayerViewModel: ObservableObject {
             player.removeTimeObserver(timeObserver)
             self.timeObserver = nil
         }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    func setMode(_ next: PlaybackMode) {
+        mode = next
+        awaitingReplay = false
     }
 
     func seek(to line: SubtitleLine) {
+        awaitingReplay = false
         player.seek(
             to: CMTime(seconds: max(0, line.start + 0.01), preferredTimescale: 600),
             toleranceBefore: .zero,
@@ -82,11 +121,134 @@ final class PlayerViewModel: ObservableObject {
         player.play()
     }
 
+    func replayCurrent() {
+        guard let line = currentLine ?? lines.first else { return }
+        seek(to: line)
+    }
+
     func jump(by offset: Int) {
         guard !lines.isEmpty else { return }
         let base = currentIndex < 0 ? 0 : currentIndex
         let target = min(max(base + offset, 0), lines.count - 1)
         seek(to: lines[target])
+    }
+
+    /// 把之前缓存/双语字幕里的中文先补上。
+    private func applyCachedTranslations() {
+        for index in lines.indices {
+            guard lines[index].cn?.isEmpty != false, !lines[index].en.isEmpty else { continue }
+            if let cached = TranslationCache.shared.get(
+                videoPath: item.videoPath,
+                provider: "apple",
+                target: "zh-Hans",
+                source: lines[index].en
+            ) {
+                lines[index].cn = cached
+                continue
+            }
+            if let cached = TranslationCache.shared.get(
+                videoPath: item.videoPath,
+                provider: "ai",
+                target: "zh-Hans",
+                source: lines[index].en
+            ) {
+                lines[index].cn = cached
+            }
+        }
+    }
+
+    /// Apple 本地翻译（iOS 18 Translation framework；首次需下载语言包）。
+    func translateWithApple(_ session: TranslationSession) async {
+        guard !translating else { return }
+        translating = true
+        translationError = nil
+        translationMessage = "准备本地翻译…"
+        defer { translating = false }
+        do {
+            try await session.prepareTranslation()
+            let pending = lines.indices.filter {
+                lines[$0].cn?.isEmpty != false && !lines[$0].en.isEmpty
+            }
+            guard !pending.isEmpty else {
+                translationMessage = "字幕已有中文"
+                return
+            }
+            var done = 0
+            for batch in pending.chunked(into: 20) {
+                let requests = batch.map { index in
+                    TranslationSession.Request(sourceText: lines[index].en, clientIdentifier: String(index))
+                }
+                let responses = try await session.translations(from: requests)
+                for response in responses {
+                    guard let id = response.clientIdentifier.flatMap(Int.init),
+                          id >= 0, id < lines.count else { continue }
+                    lines[id].cn = response.targetText
+                    TranslationCache.shared.set(
+                        videoPath: item.videoPath,
+                        provider: "apple",
+                        target: "zh-Hans",
+                        source: lines[id].en,
+                        translation: response.targetText
+                    )
+                }
+                done += batch.count
+                translationMessage = "本地翻译 \(done)/\(pending.count)"
+            }
+            translationMessage = "本地翻译完成"
+        } catch {
+            translationMessage = nil
+            translationError = "本地翻译失败：\(error.localizedDescription)"
+        }
+    }
+
+    /// 可选 AI 翻译（OpenAI 兼容接口）。
+    func translateWithAI(_ settings: SettingsStore) async {
+        guard !translating else { return }
+        let config = AITranslationConfig(
+            baseURL: settings.aiBaseURL,
+            model: settings.aiModel,
+            apiKey: settings.aiAPIKey
+        )
+        guard config.isUsable else {
+            translationError = "请先在设置里填写 AI Base URL、模型和 API Key"
+            return
+        }
+        translating = true
+        translationError = nil
+        translationMessage = "AI 翻译中…"
+        defer { translating = false }
+        do {
+            let pending = lines.indices.filter {
+                lines[$0].cn?.isEmpty != false && !lines[$0].en.isEmpty
+            }
+            guard !pending.isEmpty else {
+                translationMessage = "字幕已有中文"
+                return
+            }
+            let texts = pending.map { lines[$0].en }
+            let translated = try await OpenAITranslator().translate(lines: texts, config: config)
+            for (offset, index) in pending.enumerated() where offset < translated.count {
+                let text = translated[offset]
+                lines[index].cn = text
+                TranslationCache.shared.set(
+                    videoPath: item.videoPath,
+                    provider: "ai",
+                    target: "zh-Hans",
+                    source: lines[index].en,
+                    translation: text
+                )
+            }
+            translationMessage = "AI 翻译完成"
+        } catch {
+            translationMessage = nil
+            translationError = error.localizedDescription
+        }
+    }
+
+    private func configureAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback, options: [])
+        try? session.setActive(true)
     }
 
     private func tick(seconds: Double) {
@@ -103,27 +265,46 @@ final class PlayerViewModel: ObservableObject {
         }
         if index != currentIndex {
             currentIndex = index
+            awaitingReplay = false
         }
-        guard loopSentence, index < lines.count else { return }
         let line = lines[index]
-        if line.end > line.start, seconds >= line.end - 0.06 {
+        guard line.end > line.start, seconds >= line.end - 0.06 else { return }
+        guard player.timeControlStatus == .playing else { return }
+        switch mode {
+        case .continuous:
+            break
+        case .loopSentence:
             player.seek(
                 to: CMTime(seconds: max(0, line.start + 0.01), preferredTimescale: 600),
                 toleranceBefore: .zero,
                 toleranceAfter: .zero
             )
+        case .autoPause:
+            guard !awaitingReplay else { return }
+            player.pause()
+            awaitingReplay = true
         }
     }
 }
 
-/// Phase 0 播放页：原生 AVPlayer + 自绘字幕/台本，验证 SMB → Range → 播放 → 字幕同步。
+/// Phase 1 播放页：自动暂停 + 空格重播 + 一键关字幕 + 硬字幕遮挡条。
 struct PlayerScreen: View {
     @StateObject private var model: PlayerViewModel
+    @ObservedObject private var settings: SettingsStore
     @Environment(\.dismiss) private var dismiss
-    @State private var showBar = true
+    @State private var appleTranslationConfig: TranslationSession.Configuration?
 
-    init(item: PlaybackItem, client: SMBClient) {
+    @AppStorage("hardsubMask.enabled") private var maskEnabled = false
+    @AppStorage("hardsubMask.x") private var maskX = 0.04
+    @AppStorage("hardsubMask.y") private var maskY = 0.80
+    @AppStorage("hardsubMask.w") private var maskWidth = 0.92
+    @AppStorage("hardsubMask.h") private var maskHeight = 0.13
+    @AppStorage("hardsubMask.opacity") private var maskOpacity = 1.0
+    @State private var showMaskSettings = false
+
+    init(item: PlaybackItem, client: SMBClient, settings: SettingsStore) {
         _model = StateObject(wrappedValue: PlayerViewModel(item: item, client: client))
+        _settings = ObservedObject(wrappedValue: settings)
     }
 
     var body: some View {
@@ -139,15 +320,37 @@ struct PlayerScreen: View {
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .statusBarHidden()
+        .focusable()
+        .onKeyPress(.space) {
+            model.replayCurrent()
+            return .handled
+        }
+        .onKeyPress(.leftArrow) {
+            model.jump(by: -1)
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            model.jump(by: 1)
+            return .handled
+        }
+        .sheet(isPresented: $showMaskSettings) {
+            maskSettingsSheet
+        }
+        .translationTask(appleTranslationConfig) { session in
+            await model.translateWithApple(session)
+        }
         .task {
             await model.load()
             model.play()
+            if ProcessInfo.processInfo.environment["SMR_AUTOTRANSLATE"] == "1" {
+                startAppleTranslation()
+            }
         }
         .onDisappear { model.stop() }
     }
 
     private var header: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 12) {
             Button {
                 dismiss()
             } label: {
@@ -160,9 +363,18 @@ struct PlayerScreen: View {
                     .font(.headline)
                     .lineLimit(1)
                 HStack(spacing: 8) {
-                    Text(model.currentLine.map { "第 \($0.id + 1) 句 / 共 \(model.lines.count) 句" } ?? "字幕加载中…")
+                    Text(currentLineText)
                     Text("·")
                     Text(String(format: "%.1fs", model.currentTime))
+                    if model.awaitingReplay {
+                        Text("· 已暂停，空格重播")
+                            .foregroundStyle(.orange)
+                    }
+                    if let message = model.translationMessage {
+                        Text("· \(message)").foregroundStyle(.teal)
+                    } else if let error = model.translationError {
+                        Text("· \(error)").foregroundStyle(.orange)
+                    }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -175,12 +387,74 @@ struct PlayerScreen: View {
                     .lineLimit(1)
             }
             Button {
-                model.loopSentence.toggle()
+                model.replayCurrent()
             } label: {
-                Label("单句循环", systemImage: model.loopSentence ? "repeat.1.circle.fill" : "repeat.1.circle")
-                    .labelStyle(.titleAndIcon)
+                Label("重播", systemImage: "arrow.counterclockwise")
+                    .labelStyle(.iconOnly)
             }
-            .tint(model.loopSentence ? .orange : .secondary)
+            .help("重播当前句（空格）")
+
+            Menu {
+                ForEach(PlaybackMode.allCases, id: \.self) { item in
+                    Button {
+                        model.setMode(item)
+                    } label: {
+                        if model.mode == item {
+                            Label(item.title, systemImage: "checkmark")
+                        } else {
+                            Label(item.title, systemImage: item.icon)
+                        }
+                    }
+                }
+            } label: {
+                Label(model.mode.title, systemImage: model.mode.icon)
+                    .font(.caption)
+            }
+            .menuOrder(.fixed)
+
+            Button {
+                model.subtitlesHidden.toggle()
+            } label: {
+                Label("一键关字幕", systemImage: model.subtitlesHidden ? "eye.slash" : "eye")
+                    .labelStyle(.iconOnly)
+            }
+            .help(model.subtitlesHidden ? "显示字幕" : "一键关闭字幕")
+
+            Menu {
+                Button("Apple 本地翻译") {
+                    startAppleTranslation()
+                }
+                Button("AI 翻译（设置里配置）") {
+                    Task { await model.translateWithAI(settings) }
+                }
+                if let message = model.translationMessage {
+                    Text(message)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    if model.translating {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "character.bubble")
+                    }
+                    Text("翻译").font(.caption)
+                }
+            }
+            .disabled(model.translating)
+
+            Menu {
+                Toggle("显示遮挡条", isOn: $maskEnabled)
+                Button("透明度 \(Int(maskOpacity * 100))%…") {
+                    showMaskSettings = true
+                }
+                Button("重置挡条位置") {
+                    resetMask()
+                }
+            } label: {
+                Label("挡条", systemImage: "rectangle.dashed")
+                    .font(.caption)
+            }
+
             Button {
                 model.showChinese.toggle()
             } label: {
@@ -195,14 +469,57 @@ struct PlayerScreen: View {
         .background(.ultraThinMaterial)
     }
 
+    private var currentLineText: String {
+        if let line = model.currentLine {
+            return "第 \(line.id + 1) 句 / 共 \(model.lines.count) 句"
+        }
+        return model.lines.isEmpty ? "字幕加载中…" : "等待第一句 · \(model.lines.count) 句"
+    }
+
     private var videoPane: some View {
         ZStack(alignment: .bottom) {
             Color.black
             VideoPlayer(player: model.player)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            subtitleOverlay
-                .padding(.horizontal, 24)
-                .padding(.bottom, 70)
+
+            if maskEnabled {
+                HardsubMaskView(
+                    x: $maskX,
+                    y: $maskY,
+                    width: $maskWidth,
+                    height: $maskHeight,
+                    opacity: maskOpacity
+                )
+                .overlay(alignment: .topLeading) {
+                    Text("挡条：拖动 / 右下角缩放")
+                        .font(.caption2)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(8)
+                }
+            }
+
+            if !model.subtitlesHidden {
+                subtitleOverlay
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 70)
+            }
+
+            if model.awaitingReplay {
+                Button {
+                    model.replayCurrent()
+                } label: {
+                    Label("已暂停 · 空格/点这里重播本句", systemImage: "arrow.counterclockwise.circle.fill")
+                        .font(.callout.weight(.semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(.orange, in: Capsule())
+                        .foregroundStyle(.black)
+                }
+                .padding(.bottom, 24)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -242,16 +559,8 @@ struct PlayerScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button {
-                    model.jump(by: -1)
-                } label: {
-                    Image(systemName: "chevron.up")
-                }
-                Button {
-                    model.jump(by: 1)
-                } label: {
-                    Image(systemName: "chevron.down")
-                }
+                Button { model.jump(by: -1) } label: { Image(systemName: "chevron.up") }
+                Button { model.jump(by: 1) } label: { Image(systemName: "chevron.down") }
             }
             .padding(14)
             Divider().overlay(Color.white.opacity(0.08))
@@ -282,9 +591,7 @@ struct PlayerScreen: View {
                                 }
                                 .padding(10)
                                 .background(
-                                    index == model.currentIndex
-                                        ? Color.orange.opacity(0.16)
-                                        : Color.clear,
+                                    index == model.currentIndex ? Color.orange.opacity(0.16) : Color.clear,
                                     in: RoundedRectangle(cornerRadius: 8)
                                 )
                                 .contentShape(Rectangle())
@@ -305,6 +612,52 @@ struct PlayerScreen: View {
             }
         }
         .background(Color(white: 0.08))
+    }
+
+    private var maskSettingsSheet: some View {
+        NavigationStack {
+            Form {
+                Section("挡条透明度") {
+                    Slider(value: $maskOpacity, in: 0.4...1.0, step: 0.05) {
+                        Text("透明度")
+                    } minimumValueLabel: {
+                        Image(systemName: "circle.lefthalf.filled")
+                    } maximumValueLabel: {
+                        Image(systemName: "circle.fill")
+                    }
+                    Toggle("显示遮挡条", isOn: $maskEnabled)
+                }
+                Section {
+                    Button("重置位置和大小") { resetMask() }
+                } footer: {
+                    Text("挡条会盖住画面里的硬字幕；拖动可移动，右下角手柄可缩放。")
+                }
+            }
+            .navigationTitle("硬字幕挡条")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showMaskSettings = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func startAppleTranslation() {
+        guard !model.translating else { return }
+        appleTranslationConfig = TranslationSession.Configuration(
+            source: Locale.Language(identifier: "en"),
+            target: Locale.Language(identifier: "zh-Hans")
+        )
+    }
+
+    private func resetMask() {
+        maskX = 0.04
+        maskY = 0.80
+        maskWidth = 0.92
+        maskHeight = 0.13
+        maskOpacity = 1.0
     }
 
     private func formatTime(_ seconds: Double) -> String {
