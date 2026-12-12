@@ -104,7 +104,7 @@ final class PlayerViewModel: ObservableObject {
                 error = "字幕不是可识别的文本编码"
                 return
             }
-            lines = SharedSRT.parse(text)
+            lines = SubtitleSegmenter.merge(SharedSRT.parse(text))
             error = lines.isEmpty ? "字幕解析结果为空" : nil
             applyCachedTranslations()
             vocabulary = SharedVocabulary.extract(from: lines)

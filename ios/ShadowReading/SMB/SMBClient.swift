@@ -125,6 +125,12 @@ final class SMBClient: @unchecked Sendable {
     }
 
     /// 找视频同目录下同名的 SRT。优先 demo.srt，其次 demo.en.srt。
+    /// 写文件到 SMB 共享；用于把提取出的字幕优先放回源目录。
+    func write(path: String, data: Data) async throws {
+        try await connect()
+        try await manager.write(data: data, toPath: normalized(path), progress: { _ in true })
+    }
+
     func findSubtitle(for videoPath: String) async throws -> String? {
         try await connect()
         let directory = (videoPath as NSString).deletingLastPathComponent

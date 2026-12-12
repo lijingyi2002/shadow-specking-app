@@ -1,5 +1,6 @@
 import SwiftUI
 import MobileVLCKit
+import Translation
 
 @MainActor
 final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
@@ -17,9 +18,13 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     @Published var resumedFrom: Double?
     @Published var error: String?
     @Published var extractionStatus: String?
+    @Published var translating = false
+    @Published var translationMessage: String?
+    @Published var translationError: String?
     @Published var showEnglish = true
     @Published var showChinese = true
     @Published var subtitlesHidden = false
+    @Published var subtitleOffset: Double = 0
     @Published var awaitingReplay = false
     @Published var mode: PlaybackMode = .autoPause
 
@@ -41,6 +46,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         if let record = history.record(for: item.videoPath), record.position > 5 {
             resumedFrom = record.position
         }
+        subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
         player.play()
         player.rate = rate
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -49,7 +55,10 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         if let cached = loadCachedSubtitleLines() {
             applyExtractedLines(cached)
         } else {
-            Task { await extractEmbeddedSubtitles() }
+            Task {
+                if await loadSidecarSubtitleIfAvailable() { return }
+                await extractEmbeddedSubtitles()
+            }
         }
     }
 
@@ -82,7 +91,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     func replayCurrent() {
         guard let line = currentLine ?? lines.first else { return }
         awaitingReplay = false
-        seek(to: line.start)
+        seek(to: line.start + subtitleOffset)
         player.play()
         player.rate = rate
     }
@@ -92,7 +101,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         let base = currentIndex < 0 ? 0 : currentIndex
         let target = min(max(base + offset, 0), lines.count - 1)
         awaitingReplay = false
-        seek(to: lines[target].start)
+        seek(to: lines[target].start + subtitleOffset)
         player.play()
         player.rate = rate
     }
@@ -103,9 +112,46 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         player.rate = value
     }
 
+    func cycleRate() {
+        let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+        let current = rates.firstIndex(where: { abs($0 - rate) < 0.01 }) ?? 2
+        setRate(rates[(current + 1) % rates.count])
+    }
+
     func toggleMode() {
         mode = mode == .autoPause ? .continuous : .autoPause
         awaitingReplay = false
+    }
+
+    func toggleEnglish() {
+        showEnglish.toggle()
+        subtitlesHidden = false
+    }
+
+    func toggleChinese() {
+        showChinese.toggle()
+        subtitlesHidden = false
+    }
+
+    func toggleBoth() {
+        if showEnglish || showChinese {
+            showEnglish = false
+            showChinese = false
+        } else {
+            showEnglish = true
+            showChinese = true
+        }
+        subtitlesHidden = false
+    }
+
+    func adjustSubtitleOffset(_ delta: Double) {
+        subtitleOffset = ((subtitleOffset + delta) * 10).rounded() / 10
+        UserDefaults.standard.set(subtitleOffset, forKey: "subtitle.offset.\(item.videoPath)")
+    }
+
+    func resetSubtitleOffset() {
+        subtitleOffset = 0
+        UserDefaults.standard.removeObject(forKey: "subtitle.offset.\(item.videoPath)")
     }
 
     func toggleSubtitles() {
@@ -164,7 +210,19 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         do {
             let data: Data
             if let client {
-                data = try await client.read(path: item.videoPath)
+                var fetched = Data()
+                var offset: Int64 = 0
+                let total = item.size > 0 ? item.size : (try? await client.size(path: item.videoPath)) ?? 0
+                let chunkSize: Int64 = 8 * 1024 * 1024
+                while offset < total {
+                    let end = min(offset + chunkSize - 1, total - 1)
+                    let part = try await client.read(path: item.videoPath, range: offset..<(end + 1))
+                    if part.isEmpty { break }
+                    fetched.append(part)
+                    offset += Int64(part.count)
+                    extractionStatus = total > 0 ? "提取内嵌字幕 \(offset * 100 / total)%" : "提取内嵌字幕…"
+                }
+                data = fetched
             } else if item.streamURL.isFileURL {
                 data = try Data(contentsOf: item.streamURL)
             } else {
@@ -187,7 +245,9 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
                     cn: nil
                 )
             }
-            saveCachedSubtitleLines(extracted)
+            let srtText = makeSRT(extracted)
+            saveSubtitleCache(srtText)
+            await saveSubtitleBesideSource(srtText)
             applyExtractedLines(extracted)
             extractionStatus = nil
         } catch {
@@ -208,18 +268,133 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         guard let url = subtitleCacheURL,
               let text = try? String(contentsOf: url, encoding: .utf8),
               !text.isEmpty else { return nil }
-        let parsed = SharedSRT.parse(text)
+        let parsed = SubtitleSegmenter.merge(SharedSRT.parse(text))
         return parsed.isEmpty ? nil : parsed
     }
 
-    private func saveCachedSubtitleLines(_ lines: [SubtitleLine]) {
+    private func saveSubtitleCache(_ srt: String) {
         guard let url = subtitleCacheURL else { return }
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try makeSRT(lines).write(to: url, atomically: true, encoding: .utf8)
+            try srt.write(to: url, atomically: true, encoding: .utf8)
         } catch {
             print("[SubtitleCache] save failed: \(error)")
         }
+    }
+
+    /// 优先把提取出的 SRT 写回源文件目录；失败再退回本地缓存。
+    /// 优先读源目录里已有的字幕（包括上次提取后写回的 .embedded.srt）。
+    private func loadSidecarSubtitleIfAvailable() async -> Bool {
+        guard let path = item.subtitlePath else { return false }
+        do {
+            let data: Data
+            if let client {
+                data = try await client.read(path: path)
+            } else if item.streamURL.isFileURL {
+                data = try Data(contentsOf: URL(fileURLWithPath: path))
+            } else {
+                return false
+            }
+            guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return false }
+            let parsed = SubtitleSegmenter.merge(SharedSRT.parse(text))
+            guard !parsed.isEmpty else { return false }
+            applyExtractedLines(parsed)
+            extractionStatus = "已使用源目录字幕"
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func saveSubtitleBesideSource(_ srt: String) async {
+        let base = (item.videoPath as NSString).deletingPathExtension
+        let target = base + ".embedded.srt"
+        do {
+            if let client {
+                try await client.write(path: target, data: Data(srt.utf8))
+                extractionStatus = "字幕已保存到 NAS 源目录"
+            } else if item.streamURL.isFileURL {
+                try Data(srt.utf8).write(to: URL(fileURLWithPath: target), options: .atomic)
+                extractionStatus = "字幕已保存到本地源目录"
+            }
+        } catch {
+            extractionStatus = "源目录无写入权限，已保存到本地缓存"
+        }
+    }
+
+    private func applyCachedTranslations() {
+        for index in lines.indices {
+            guard lines[index].cn?.isEmpty != false, !lines[index].en.isEmpty else { continue }
+            if let cached = TranslationCache.shared.get(videoPath: item.videoPath, provider: "apple", target: "zh-Hans", source: lines[index].en) {
+                lines[index].cn = cached
+                continue
+            }
+            if let cached = TranslationCache.shared.get(videoPath: item.videoPath, provider: "ai", target: "zh-Hans", source: lines[index].en) {
+                lines[index].cn = cached
+            }
+        }
+    }
+
+    func translateWithApple(_ session: TranslationSession) async {
+        guard !translating, !lines.isEmpty else { return }
+        translating = true
+        translationError = nil
+        translationMessage = "准备本地翻译…"
+        defer { translating = false }
+        do {
+            try await session.prepareTranslation()
+            let pending = lines.indices.filter { lines[$0].cn?.isEmpty != false && !lines[$0].en.isEmpty }
+            guard !pending.isEmpty else { translationMessage = "字幕已有中文"; return }
+            var done = 0
+            for batch in pending.chunked(into: 20) {
+                let requests = batch.map { TranslationSession.Request(sourceText: lines[$0].en, clientIdentifier: String($0)) }
+                let responses = try await session.translations(from: requests)
+                for response in responses {
+                    guard let id = response.clientIdentifier.flatMap(Int.init), id >= 0, id < lines.count else { continue }
+                    lines[id].cn = response.targetText
+                    TranslationCache.shared.set(videoPath: item.videoPath, provider: "apple", target: "zh-Hans", source: lines[id].en, translation: response.targetText)
+                }
+                done += batch.count
+                translationMessage = "本地翻译 \(done)/\(pending.count)"
+            }
+            translationMessage = "本地翻译完成"
+            refreshVocabulary()
+        } catch {
+            translationMessage = nil
+            translationError = "本地翻译失败：\(error.localizedDescription)"
+        }
+    }
+
+    func translateWithAI(_ settings: SettingsStore) async {
+        guard !translating, !lines.isEmpty else { return }
+        let config = AITranslationConfig(baseURL: settings.aiBaseURL, model: settings.aiModel, apiKey: settings.aiAPIKey)
+        guard config.isUsable else {
+            translationError = "请先在设置里填写 AI Base URL、模型和 API Key"
+            return
+        }
+        translating = true
+        translationError = nil
+        translationMessage = "AI 翻译中…"
+        defer { translating = false }
+        do {
+            let pending = lines.indices.filter { lines[$0].cn?.isEmpty != false && !lines[$0].en.isEmpty }
+            guard !pending.isEmpty else { translationMessage = "字幕已有中文"; return }
+            let translated = try await OpenAITranslator().translate(lines: pending.map { lines[$0].en }, config: config)
+            for (offset, index) in pending.enumerated() where offset < translated.count {
+                lines[index].cn = translated[offset]
+                TranslationCache.shared.set(videoPath: item.videoPath, provider: "ai", target: "zh-Hans", source: lines[index].en, translation: translated[offset])
+            }
+            translationMessage = "AI 翻译完成"
+            refreshVocabulary()
+        } catch {
+            translationMessage = nil
+            translationError = error.localizedDescription
+        }
+    }
+
+    private func refreshVocabulary() {
+        vocabulary = SharedVocabulary.extract(from: lines)
+        VocabularyStore.shared.saveVideo(videoID: item.videoPath, title: item.title, path: item.videoPath, lines: lines, vocabulary: vocabulary)
     }
 
     private func makeSRT(_ lines: [SubtitleLine]) -> String {
@@ -240,27 +415,22 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     private func applyExtractedLines(_ extracted: [SubtitleLine]) {
-        lines = extracted
-        vocabulary = SharedVocabulary.extract(from: lines)
-        VocabularyStore.shared.saveVideo(
-            videoID: item.videoPath,
-            title: item.title,
-            path: item.videoPath,
-            lines: lines,
-            vocabulary: vocabulary
-        )
+        lines = SubtitleSegmenter.merge(extracted)
+        applyCachedTranslations()
+        refreshVocabulary()
         player.currentVideoSubTitleIndex = -1
         updateCurrentLine(at: currentTime)
     }
 
     private func updateCurrentLine(at time: Double) {
         guard !lines.isEmpty else { return }
-        if time < (lines.first?.start ?? 0) {
+        let subtitleTime = time - subtitleOffset
+        if subtitleTime < (lines.first?.start ?? 0) {
             if currentIndex != -1 { currentIndex = -1 }
             return
         }
         var index = lines.count - 1
-        for (offset, line) in lines.enumerated() where line.start <= time {
+        for (offset, line) in lines.enumerated() where line.start <= subtitleTime {
             index = offset
         }
         if index != currentIndex {
@@ -269,7 +439,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         }
         guard mode == .autoPause, player.isPlaying, !awaitingReplay else { return }
         let line = lines[index]
-        if line.end > line.start, time >= line.end - 0.06 {
+        if line.end > line.start, subtitleTime >= line.end - 0.06 {
             player.pause()
             awaitingReplay = true
         }
@@ -294,6 +464,8 @@ struct VLCPlayerScreen: View {
     @StateObject private var model: VLCPlayerViewModel
     @ObservedObject var settings: SettingsStore
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var shortcutSettings = ShortcutSettings.shared
+    @State private var appleTranslationConfig: TranslationSession.Configuration?
     @State private var showVocabulary = false
     @State private var showTranscript = true
 
@@ -316,8 +488,38 @@ struct VLCPlayerScreen: View {
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .statusBarHidden()
+        .background(
+            KeyboardShortcuts(
+                bindings: shortcutSettings.bindings,
+                handlers: [
+                    .playPause: { if model.awaitingReplay { model.replayCurrent() } else { model.togglePlay() } },
+                    .previousSentence: { model.jump(by: -1) },
+                    .nextSentence: { model.jump(by: 1) },
+                    .repeatSentence: { model.replayCurrent() },
+                    .autoPause: { model.toggleMode() },
+                    .toggleEnglish: { model.toggleEnglish() },
+                    .toggleChinese: { model.toggleChinese() },
+                    .toggleBoth: { model.toggleBoth() },
+                    .nextPlaybackRate: { model.cycleRate() },
+                    .subtitleDelayMinus: { model.adjustSubtitleOffset(-0.2) },
+                    .subtitleDelayPlus: { model.adjustSubtitleOffset(0.2) },
+                ]
+            )
+            .frame(width: 0, height: 0)
+        )
+        .translationTask(appleTranslationConfig) { session in
+            await model.translateWithApple(session)
+        }
         .sheet(isPresented: $showVocabulary) {
             VocabularySheet(entries: model.vocabulary, videoPath: model.item.videoPath)
+        }
+        .task {
+            if ProcessInfo.processInfo.environment["SMR_AUTOTRANSLATE"] == "1" {
+                appleTranslationConfig = TranslationSession.Configuration(
+                    source: Locale.Language(identifier: "en"),
+                    target: Locale.Language(identifier: "zh-Hans")
+                )
+            }
         }
         .onDisappear { model.stop() }
     }
@@ -356,6 +558,33 @@ struct VLCPlayerScreen: View {
                 Image(systemName: model.subtitlesHidden ? "eye.slash" : "eye")
             }
             .help("一键关字幕")
+            Menu {
+                Button("Apple 本地翻译") {
+                    appleTranslationConfig = TranslationSession.Configuration(
+                        source: Locale.Language(identifier: "en"),
+                        target: Locale.Language(identifier: "zh-Hans")
+                    )
+                }
+                Button("AI 翻译") { Task { await model.translateWithAI(settings) } }
+                if let message = model.translationMessage {
+                    Text(message)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    if model.translating { ProgressView().controlSize(.mini) } else { Image(systemName: "character.bubble") }
+                    Text("翻译").font(.caption)
+                }
+            }
+            .disabled(model.translating)
+
+            Menu {
+                Button("字幕提前 0.2s") { model.adjustSubtitleOffset(-0.2) }
+                Button("字幕延后 0.2s") { model.adjustSubtitleOffset(0.2) }
+                Button("恢复同步") { model.resetSubtitleOffset() }
+                Text("当前偏移 \(String(format: "%+.1fs", model.subtitleOffset))")
+            } label: {
+                Text(String(format: "同步%+.1fs", model.subtitleOffset)).font(.caption.monospacedDigit())
+            }
             Button { showVocabulary = true } label: {
                 Label("词汇 \(model.vocabulary.count)", systemImage: "text.book.closed").font(.caption)
             }
@@ -445,7 +674,7 @@ struct VLCPlayerScreen: View {
     private var subtitleOverlay: some View {
         if let line = model.currentLine {
             VStack(spacing: 8) {
-                if model.showEnglish {
+                if model.showEnglish, !line.en.isEmpty {
                     Text(line.en)
                         .font(.system(size: 30, weight: .medium, design: .serif))
                         .multilineTextAlignment(.center)
