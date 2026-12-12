@@ -40,6 +40,7 @@ final class VocabularyStore {
     }
 
     private func migrate() {
+        guard let db else { return }
         let sql = """
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS videos (
@@ -79,6 +80,15 @@ final class VocabularyStore {
             print("[VocabDB] migrate failed: \(message)")
             sqlite3_free(errorPointer)
         }
+        // 清掉旧版轻量词形归一产生的截断词（如 everyth）。
+        let badStems = [
+            "everyth", "someth", "noth", "anyth", "everyon", "someon", "anyon",
+            "runn", "mak", "tak", "com", "giv", "liv", "lov", "mov",
+            "don", "isn", "aren", "wasn", "weren", "didn", "doesn", "couldn",
+            "wouldn", "shouldn", "hasn", "haven", "hadn", "won",
+        ]
+        let placeholders = Array(repeating: "?", count: badStems.count).joined(separator: ",")
+        exec(db, "DELETE FROM words WHERE word IN (\(placeholders));", bindings: badStems)
     }
 
     func saveVideo(videoID: String, title: String, path: String, lines: [SubtitleLine], vocabulary: [VocabEntry]) {

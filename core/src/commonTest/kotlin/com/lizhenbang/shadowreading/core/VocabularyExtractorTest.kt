@@ -27,6 +27,12 @@ class VocabularyExtractorTest {
     }
 
     @Test
+    fun doesNotTruncateIngNouns() {
+        val words = extractor.extract(listOf("everything something morning spring"))
+        assertEquals(listOf("spring"), words.map { it.word })
+    }
+
+    @Test
     fun filtersStopwordsAndShortWords() {
         val words = extractor.extract(listOf("I am a very happy ok go monster"))
         assertEquals(listOf("happy", "monster"), words.map { it.word })

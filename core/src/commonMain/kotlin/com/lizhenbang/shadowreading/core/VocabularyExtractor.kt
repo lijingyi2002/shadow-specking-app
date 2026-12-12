@@ -42,6 +42,8 @@ class VocabularyExtractor {
         val order = mutableListOf<String>()
         lines.forEachIndexed { lineIndex, line ->
             tokens(line).forEach { raw ->
+                val original = raw.lowercase().trim('\'', '’', '-')
+                if (original in stopwords) return@forEach
                 val word = normalize(raw)
                 if (!valid(word)) return@forEach
                 if (!counts.containsKey(word)) {
@@ -92,16 +94,45 @@ class VocabularyExtractor {
             if (stem.length >= 2 && stem.last() == stem[stem.length - 2]) {
                 stem = stem.dropLast(1)
             }
-            word = stem
+            word = knownBase(stem) ?: word
         } else if (word.endsWith("ed") && word.length > 4) {
             var stem = word.dropLast(2)
             if (stem.length >= 2 && stem.last() == stem[stem.length - 2]) {
                 stem = stem.dropLast(1)
             }
-            word = stem
+            word = knownBase(stem) ?: word
         }
         return word
     }
+
+    /** 只在能确定原形时归一，避免 everything → everyth / making → mak 这类截断。 */
+    private fun knownBase(stem: String): String? {
+        if (stem in knownBases) return stem
+        val withE = stem + "e"
+        if (withE in knownBases) return withE
+        return null
+    }
+
+    private val knownBases = setOf(
+        "run", "jump", "walk", "look", "play", "love", "live", "give", "make", "take",
+        "come", "go", "do", "see", "watch", "talk", "help", "work", "learn", "read",
+        "write", "speak", "listen", "try", "cry", "stop", "sit", "get", "put", "open",
+        "close", "start", "end", "feel", "keep", "find", "think", "know", "say", "tell",
+        "ask", "answer", "call", "move", "turn", "show", "sing", "dance", "smile",
+        "laugh", "use", "need", "want", "like", "hope", "wish", "dream", "wait", "stay",
+        "leave", "arrive", "bring", "carry", "hold", "catch", "throw", "build", "break",
+        "change", "choose", "decide", "explain", "follow", "happen", "learn", "listen",
+        "meet", "miss", "pay", "plan", "prepare", "remember", "repeat", "return", "save",
+        "share", "spend", "stand", "teach", "travel", "understand", "visit", "wake",
+        "wear", "win", "worry", "become", "begin", "believe", "belong", "continue",
+        "enjoy", "finish", "forget", "grow", "hear", "improve", "include", "introduce",
+        "join", "lose", "mean", "notice", "offer", "practice", "produce", "protect",
+        "provide", "reach", "realize", "receive", "record", "reduce", "remain", "remind",
+        "report", "require", "rest", "result", "rise", "roll", "serve", "set", "settle",
+        "shout", "shut", "sign", "sit", "sleep", "sound", "smell", "study", "succeed",
+        "suffer", "suggest", "supply", "support", "suppose", "surprise", "survive",
+        "swim", "teach", "thank", "treat", "trust", "try", "turn", "wonder", "worry",
+    )
 
     private fun valid(word: String): Boolean {
         if (word.length < 3) return false
