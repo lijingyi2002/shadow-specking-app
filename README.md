@@ -37,6 +37,7 @@ docs/                Phase 0 计划、验收、token 记录
 
 ```bash
 ./scripts/bootstrap.sh          # XcodeGen + JDK 21 + Gradle + impacket
+./scripts/bootstrap-vlc.sh      # MobileVLCKit（约 94MB，仓库不提交二进制）
 ./scripts/make-test-media.sh    # 生成 60s MP4 + 双语 SRT
 ./scripts/build-core.sh         # KMP framework + common tests
 ./scripts/generate-xcode.sh     # 生成 ios/ShadowReading.xcodeproj
