@@ -99,6 +99,4 @@ MKV 的 10-bit HEVC、Opus 音频、内嵌字幕都超出 AVPlayer 能力，Phas
 - ✅ P2 词卡：Apple 本地单词释义 + 出现次数/原句/中文句；真机验收正常。
 - ⏳ P2 剩余：跨视频词汇库（按播放顺序聚合）、SQLite 持久化、词卡英文释义/词性、复习流程。
 
-证据：`docs/evidence/phase1-autopause.jpg`、`ipad-translate-1.png`、`ipad-custom-player2.png`、`ipad-vocab-entry.png`。
-
-证据：`docs/evidence/phase1-autopause.jpg`、`ipad-translate-1.png`。
+证据：`docs/evidence/phase1-final.jpg`、`phase1-autopause.jpg`、`phase1-translation.jpg`、`phase1-vocab.jpg`。
