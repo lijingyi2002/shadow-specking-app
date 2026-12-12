@@ -29,7 +29,7 @@ enum PlaybackMode: String, CaseIterable {
 final class PlayerViewModel: ObservableObject {
     let item: PlaybackItem
     let player: AVPlayer
-    private let client: SMBClient
+    private let client: SMBClient?
     private var timeObserver: Any?
 
     @Published var lines: [SubtitleLine] = []
@@ -37,6 +37,7 @@ final class PlayerViewModel: ObservableObject {
     @Published var currentIndex: Int = -1
     @Published var currentTime: Double = 0
     @Published var mode: PlaybackMode = .autoPause
+    @Published var showEnglish = true
     @Published var showChinese = true
     @Published var subtitlesHidden = false
     @Published var awaitingReplay = false
@@ -48,7 +49,7 @@ final class PlayerViewModel: ObservableObject {
     @Published var translationMessage: String?
     @Published var translationError: String?
 
-    init(item: PlaybackItem, client: SMBClient) {
+    init(item: PlaybackItem, client: SMBClient?) {
         self.item = item
         self.client = client
         self.player = AVPlayer(url: item.streamURL)
@@ -77,12 +78,16 @@ final class PlayerViewModel: ObservableObject {
     }
 
     func load() async {
-        guard let subtitlePath = item.subtitlePath else {
-            error = "没有找到同名字幕（.srt）"
-            return
-        }
         do {
-            let data = try await client.read(path: subtitlePath)
+            let data: Data
+            if let localSubtitleURL = item.localSubtitleURL {
+                data = try Data(contentsOf: localSubtitleURL)
+            } else if let subtitlePath = item.subtitlePath, let client {
+                data = try await client.read(path: subtitlePath)
+            } else {
+                error = "没有找到同名字幕（.srt）"
+                return
+            }
             guard let text = String(data: data, encoding: .utf8)
                 ?? String(data: data, encoding: .isoLatin1) else {
                 error = "字幕不是可识别的文本编码"
@@ -138,6 +143,31 @@ final class PlayerViewModel: ObservableObject {
     func setMode(_ next: PlaybackMode) {
         mode = next
         awaitingReplay = false
+    }
+
+    func toggleAutoPause() {
+        setMode(mode == .autoPause ? .continuous : .autoPause)
+    }
+
+    func toggleEnglish() {
+        showEnglish.toggle()
+        subtitlesHidden = false
+    }
+
+    func toggleChinese() {
+        showChinese.toggle()
+        subtitlesHidden = false
+    }
+
+    func toggleBoth() {
+        if showEnglish || showChinese {
+            showEnglish = false
+            showChinese = false
+        } else {
+            showEnglish = true
+            showChinese = true
+        }
+        subtitlesHidden = false
     }
 
     func seek(to line: SubtitleLine) {
@@ -332,6 +362,7 @@ final class PlayerViewModel: ObservableObject {
 struct PlayerScreen: View {
     @StateObject private var model: PlayerViewModel
     @ObservedObject private var settings: SettingsStore
+    @ObservedObject private var shortcutSettings = ShortcutSettings.shared
     @Environment(\.dismiss) private var dismiss
     @State private var appleTranslationConfig: TranslationSession.Configuration?
 
@@ -346,7 +377,7 @@ struct PlayerScreen: View {
     @State private var showTranscript = true
     @State private var showVocabulary = false
 
-    init(item: PlaybackItem, client: SMBClient, settings: SettingsStore) {
+    init(item: PlaybackItem, client: SMBClient?, settings: SettingsStore) {
         _model = StateObject(wrappedValue: PlayerViewModel(item: item, client: client))
         _settings = ObservedObject(wrappedValue: settings)
     }
@@ -368,9 +399,19 @@ struct PlayerScreen: View {
         .statusBarHidden()
         .background(
             KeyboardShortcuts(
-                onReplay: { model.replayCurrent() },
-                onPrevious: { model.jump(by: -1) },
-                onNext: { model.jump(by: 1) }
+                bindings: shortcutSettings.bindings,
+                handlers: [
+                    .playPause: {
+                        if model.awaitingReplay { model.replayCurrent() } else { model.togglePlay() }
+                    },
+                    .previousSentence: { model.jump(by: -1) },
+                    .nextSentence: { model.jump(by: 1) },
+                    .repeatSentence: { model.replayCurrent() },
+                    .autoPause: { model.toggleAutoPause() },
+                    .toggleEnglish: { model.toggleEnglish() },
+                    .toggleChinese: { model.toggleChinese() },
+                    .toggleBoth: { model.toggleBoth() },
+                ]
             )
             .frame(width: 0, height: 0)
         )
@@ -456,15 +497,10 @@ struct PlayerScreen: View {
             }
             .menuOrder(.fixed)
 
-            Menu {
-                Toggle("显示字幕", isOn: Binding(
-                    get: { !model.subtitlesHidden },
-                    set: { model.subtitlesHidden = !$0 }
-                ))
-                Toggle("一键关字幕时同时隐藏右侧字幕文本", isOn: $hideTranscriptToo)
-                Toggle("显示右侧台本", isOn: $showTranscript)
+            Button {
+                model.subtitlesHidden.toggle()
             } label: {
-                Label("字幕", systemImage: model.subtitlesHidden ? "eye.slash" : "eye")
+                Label("一键关字幕", systemImage: model.subtitlesHidden ? "eye.slash" : "eye")
                     .labelStyle(.iconOnly)
             }
             .help(model.subtitlesHidden ? "显示字幕" : "一键关闭字幕")
@@ -606,7 +642,7 @@ struct PlayerScreen: View {
     private var subtitleOverlay: some View {
         if let line = model.currentLine {
             VStack(spacing: 8) {
-                if !line.en.isEmpty {
+                if model.showEnglish, !line.en.isEmpty {
                     Text(line.en)
                         .font(.system(size: 30, weight: .medium, design: .serif))
                         .multilineTextAlignment(.center)
@@ -706,9 +742,11 @@ struct PlayerScreen: View {
                                         .foregroundStyle(.secondary)
                                         .frame(width: 40, alignment: .leading)
                                     VStack(alignment: .leading, spacing: 3) {
-                                        Text(line.en)
-                                            .font(.system(size: 14, design: .serif))
-                                            .multilineTextAlignment(.leading)
+                                        if model.showEnglish {
+                                            Text(line.en)
+                                                .font(.system(size: 14, design: .serif))
+                                                .multilineTextAlignment(.leading)
+                                        }
                                         if model.showChinese, let cn = line.cn {
                                             Text(cn)
                                                 .font(.caption)

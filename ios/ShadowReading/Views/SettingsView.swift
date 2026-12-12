@@ -3,6 +3,8 @@ import SwiftUI
 /// SMB 设置页。Phase 0 只需要地址/共享/账号/密码和一次连接测试。
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
+    @ObservedObject private var shortcutSettings = ShortcutSettings.shared
+    @AppStorage("subtitles.hideTranscriptToo") private var hideTranscriptToo = false
     @State private var testing = false
     @State private var testResult: String?
     @State private var testOK = false
@@ -84,6 +86,38 @@ struct SettingsView: View {
             }
 
             Section {
+                Toggle("一键关字幕时同时隐藏右侧字幕文本", isOn: $hideTranscriptToo)
+            } header: {
+                Text("播放与字幕")
+            } footer: {
+                Text("右侧台本窗口不会关闭；只是把台本里的英文/中文文本隐藏，方便纯听力练习。")
+            }
+
+            Section {
+                ForEach(ShortcutAction.allCases) { action in
+                    HStack {
+                        Text(action.title)
+                        Spacer()
+                        TextField(action.defaultKeys, text: Binding(
+                            get: { shortcutSettings.bindings[action] ?? action.defaultKeys },
+                            set: { shortcutSettings.bindings[action] = $0 }
+                        ))
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .frame(maxWidth: 150)
+                    }
+                }
+                Button("恢复 DashPlayer 默认快捷键") {
+                    shortcutSettings.resetToDashPlayerDefaults()
+                }
+            } header: {
+                Text("快捷键")
+            } footer: {
+                Text("多个键用英文逗号分隔；支持字母、space、left/right/up/down、return、tab。默认：e 英文、c 中文、u 自动暂停、空格播放/暂停。")
+            }
+
+            Section {
                 Button("保存") {
                     settings.save()
                 }
@@ -95,7 +129,7 @@ struct SettingsView: View {
                 Text("密码保存在 Keychain，不写入 UserDefaults。")
             }
         }
-        .navigationTitle("影子跟读 · Phase 0")
+        .navigationTitle("影子跟读 · 设置")
     }
 
     private func testConnection() async {

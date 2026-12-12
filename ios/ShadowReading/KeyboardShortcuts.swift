@@ -1,57 +1,48 @@
 import SwiftUI
 import UIKit
 
-/// 用 UIKeyCommand 接管空格/左右方向键，避免空格被当前聚焦的按钮/系统控件抢走。
+/// 动态快捷键：按设置里的动作 → 按键列表生成 UIKeyCommand。
 struct KeyboardShortcuts: UIViewControllerRepresentable {
-    let onReplay: () -> Void
-    let onPrevious: () -> Void
-    let onNext: () -> Void
+    let bindings: [ShortcutAction: String]
+    let handlers: [ShortcutAction: () -> Void]
 
     func makeUIViewController(context: Context) -> KeyboardCommandController {
         let controller = KeyboardCommandController()
-        controller.onReplay = onReplay
-        controller.onPrevious = onPrevious
-        controller.onNext = onNext
+        controller.apply(bindings: bindings, handlers: handlers)
         return controller
     }
 
     func updateUIViewController(_ uiViewController: KeyboardCommandController, context: Context) {
-        uiViewController.onReplay = onReplay
-        uiViewController.onPrevious = onPrevious
-        uiViewController.onNext = onNext
+        uiViewController.apply(bindings: bindings, handlers: handlers)
     }
 }
 
 final class KeyboardCommandController: UIViewController {
-    var onReplay: (() -> Void)?
-    var onPrevious: (() -> Void)?
-    var onNext: (() -> Void)?
+    private var bindings: [ShortcutAction: String] = [:]
+    private var handlers: [ShortcutAction: () -> Void] = [:]
 
     override var canBecomeFirstResponder: Bool { true }
 
+    func apply(bindings: [ShortcutAction: String], handlers: [ShortcutAction: () -> Void]) {
+        self.bindings = bindings
+        self.handlers = handlers
+        reloadInputViews()
+        if view.window != nil {
+            becomeFirstResponder()
+        }
+    }
+
     override var keyCommands: [UIKeyCommand]? {
-        let replay = UIKeyCommand(
-            input: " ",
-            modifierFlags: [],
-            action: #selector(handleReplay),
-            discoverabilityTitle: "重播当前句"
-        )
-        replay.wantsPriorityOverSystemBehavior = true
-        let previous = UIKeyCommand(
-            input: UIKeyCommand.inputLeftArrow,
-            modifierFlags: [],
-            action: #selector(handlePrevious),
-            discoverabilityTitle: "上一句"
-        )
-        previous.wantsPriorityOverSystemBehavior = true
-        let next = UIKeyCommand(
-            input: UIKeyCommand.inputRightArrow,
-            modifierFlags: [],
-            action: #selector(handleNext),
-            discoverabilityTitle: "下一句"
-        )
-        next.wantsPriorityOverSystemBehavior = true
-        return [replay, previous, next]
+        var commands: [UIKeyCommand] = []
+        for action in ShortcutAction.allCases {
+            let keys = (bindings[action] ?? "").split(separator: ",")
+            for rawKey in keys {
+                if let command = makeCommand(action: action, rawKey: String(rawKey)) {
+                    commands.append(command)
+                }
+            }
+        }
+        return commands.isEmpty ? nil : commands
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -59,7 +50,48 @@ final class KeyboardCommandController: UIViewController {
         becomeFirstResponder()
     }
 
-    @objc private func handleReplay() { onReplay?() }
-    @objc private func handlePrevious() { onPrevious?() }
-    @objc private func handleNext() { onNext?() }
+    private func makeCommand(action: ShortcutAction, rawKey: String) -> UIKeyCommand? {
+        var key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return nil }
+        var flags: UIKeyModifierFlags = []
+        if key.hasPrefix("shift+") {
+            flags.insert(.shift)
+            key = String(key.dropFirst("shift+".count))
+        }
+        if key.hasPrefix("ctrl+") || key.hasPrefix("control+") {
+            flags.insert(.control)
+            key = String(key.split(separator: "+", maxSplits: 1).last ?? "")
+        }
+        let input: String
+        switch key {
+        case "space": input = " "
+        case "left", "arrowleft": input = UIKeyCommand.inputLeftArrow
+        case "right", "arrowright": input = UIKeyCommand.inputRightArrow
+        case "up", "arrowup": input = UIKeyCommand.inputUpArrow
+        case "down", "arrowdown": input = UIKeyCommand.inputDownArrow
+        case "return", "enter": input = "\r"
+        case "escape", "esc": input = UIKeyCommand.inputEscape
+        case "tab": input = "\t"
+        case "backspace", "delete": input = "\u{8}"
+        default:
+            guard key.count == 1 else { return nil }
+            input = key
+        }
+        let command = UIKeyCommand(
+            title: action.title,
+            image: nil,
+            action: #selector(dispatch(_:)),
+            input: input,
+            modifierFlags: flags,
+            propertyList: action.rawValue
+        )
+        command.wantsPriorityOverSystemBehavior = true
+        return command
+    }
+
+    @objc private func dispatch(_ sender: UIKeyCommand) {
+        guard let raw = sender.propertyList as? String,
+              let action = ShortcutAction(rawValue: raw) else { return }
+        handlers[action]?()
+    }
 }

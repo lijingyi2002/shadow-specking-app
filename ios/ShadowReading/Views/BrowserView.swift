@@ -8,6 +8,17 @@ struct PlaybackItem: Identifiable {
     let subtitlePath: String?
     let streamURL: URL
     let size: Int64
+    /// 本地视频时直接指向沙盒里的 SRT；SMB 视频为 nil。
+    let localSubtitleURL: URL?
+
+    init(title: String, videoPath: String, subtitlePath: String?, streamURL: URL, size: Int64, localSubtitleURL: URL? = nil) {
+        self.title = title
+        self.videoPath = videoPath
+        self.subtitlePath = subtitlePath
+        self.streamURL = streamURL
+        self.size = size
+        self.localSubtitleURL = localSubtitleURL
+    }
 }
 
 /// 通过 SMB 浏览 NAS 目录，选择视频后交给本地 Range + AVPlayer。
@@ -22,6 +33,7 @@ struct BrowserView: View {
     @State private var error: String?
     @State private var opening = false
     @State private var showSettings = false
+    @State private var showLocalMedia = false
     @State private var autoOpened = false
 
     private var currentTitle: String {
@@ -76,6 +88,13 @@ struct BrowserView: View {
         }
         .navigationTitle(currentTitle)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showLocalMedia = true
+                } label: {
+                    Image(systemName: "folder.badge.plus")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     showSettings = true
