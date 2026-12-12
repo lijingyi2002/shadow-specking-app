@@ -489,8 +489,17 @@ struct PlayerScreen: View {
                 videoPane
                 if showTranscript {
                     Divider().overlay(Color.white.opacity(0.08))
-                    transcriptPane
-                        .frame(width: 380)
+                    TranscriptPane(
+                        lines: model.lines,
+                        currentIndex: model.currentIndex,
+                        showEnglish: model.showEnglish,
+                        showChinese: model.showChinese,
+                        onSeek: { model.seek(to: $0) },
+                        onPrevious: { model.jump(by: -1) },
+                        onNext: { model.jump(by: 1) },
+                        onClose: { showTranscript = false }
+                    )
+                    .frame(width: 380)
                 }
             }
         }
@@ -848,86 +857,6 @@ struct PlayerScreen: View {
         .allowsHitTesting(true)
     }
 
-    private var transcriptPane: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("逐句台本").font(.subheadline.bold())
-                    Text("点句子跳转 · \(model.lines.count) 句")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button { model.jump(by: -1) } label: { Image(systemName: "chevron.up") }
-                Button { model.jump(by: 1) } label: { Image(systemName: "chevron.down") }
-                Button { showTranscript = false } label: { Image(systemName: "xmark") }
-            }
-            .padding(14)
-            Divider().overlay(Color.white.opacity(0.08))
-            if model.subtitlesHidden && hideTranscriptToo {
-                VStack(spacing: 10) {
-                    Image(systemName: "eye.slash")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
-                    Text("字幕已隐藏").font(.subheadline)
-                    Button("恢复字幕") { model.subtitlesHidden = false }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.orange)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(Array(model.lines.enumerated()), id: \.element.id) { index, line in
-                            Button {
-                                model.seek(to: line)
-                            } label: {
-                                HStack(alignment: .top, spacing: 10) {
-                                    Text(formatTime(line.start))
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 40, alignment: .leading)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        if model.showEnglish {
-                                            Text(line.en)
-                                                .font(.system(size: 14, design: .serif))
-                                                .multilineTextAlignment(.leading)
-                                        }
-                                        if model.showChinese, let cn = line.cn {
-                                            Text(cn)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .multilineTextAlignment(.leading)
-                                        }
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(10)
-                                .background(
-                                    index == model.currentIndex ? Color.orange.opacity(0.16) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 8)
-                                )
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(index == model.currentIndex ? .white : .secondary)
-                            .id(line.id)
-                        }
-                    }
-                    .padding(8)
-                }
-                .onChange(of: model.currentIndex) { _, index in
-                    guard index >= 0, index < model.lines.count else { return }
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        proxy.scrollTo(model.lines[index].id, anchor: .center)
-                    }
-                }
-            }
-            }
-        }
-        .background(Color(white: 0.08))
-    }
 
     private var maskSettingsSheet: some View {
         NavigationStack {

@@ -55,3 +55,9 @@
 ## App 体积
 
 - 当前 Debug App 约 **104MB**，其中 VLCKit 框架约 **95MB**；发布包会因裁剪/压缩不同。
+
+## v0.7.2：翻译台本显示统一
+
+- 抽出共用 `TranscriptPane`，MP4/MKV 都用同一份台本 UI；修复 MKV 叠字有中文但台本不显示中文的问题。
+- 翻译数据本身早就在 `SubtitleLine.cn` 里，问题是 VLC 台本视图单独实现时漏了中文分支。
+- 播放引擎（AVPlayer/VLCKit）仍各自有自动暂停/Seek 实现；显示层已统一，后续可把学习状态抽成共享 Session 避免再次漂移。

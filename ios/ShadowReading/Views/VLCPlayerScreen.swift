@@ -481,7 +481,20 @@ struct VLCPlayerScreen: View {
                 videoPane
                 if showTranscript, !model.lines.isEmpty {
                     Divider().overlay(Color.white.opacity(0.08))
-                    transcriptPane.frame(width: 380)
+                    TranscriptPane(
+                        lines: model.lines,
+                        currentIndex: model.currentIndex,
+                        showEnglish: model.showEnglish,
+                        showChinese: model.showChinese,
+                        onSeek: { line in
+                            model.seek(to: line.start + model.subtitleOffset)
+                            if !model.isPlaying { model.player.play() }
+                        },
+                        onPrevious: { model.jump(by: -1) },
+                        onNext: { model.jump(by: 1) },
+                        onClose: { showTranscript = false }
+                    )
+                    .frame(width: 380)
                 }
             }
         }
@@ -722,60 +735,6 @@ struct VLCPlayerScreen: View {
         }
     }
 
-    private var transcriptPane: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("逐句台本").font(.subheadline.bold())
-                    Text("点句子跳转 · \(model.lines.count) 句")
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button { model.jump(by: -1) } label: { Image(systemName: "chevron.up") }
-                Button { model.jump(by: 1) } label: { Image(systemName: "chevron.down") }
-                Button { showTranscript = false } label: { Image(systemName: "xmark") }
-            }
-            .padding(14)
-            Divider().overlay(Color.white.opacity(0.08))
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(Array(model.lines.enumerated()), id: \.element.id) { index, line in
-                            Button {
-                                model.seek(to: line.start)
-                                if !model.isPlaying { model.player.play() }
-                            } label: {
-                                HStack(alignment: .top, spacing: 10) {
-                                    Text(formatTime(line.start))
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 40, alignment: .leading)
-                                    Text(line.en)
-                                        .font(.system(size: 14, design: .serif))
-                                        .multilineTextAlignment(.leading)
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(10)
-                                .background(index == model.currentIndex ? Color.orange.opacity(0.16) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(index == model.currentIndex ? .white : .secondary)
-                            .id(line.id)
-                        }
-                    }
-                    .padding(8)
-                }
-                .onChange(of: model.currentIndex) { _, index in
-                    guard index >= 0, index < model.lines.count else { return }
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        proxy.scrollTo(model.lines[index].id, anchor: .center)
-                    }
-                }
-            }
-        }
-        .background(Color(white: 0.08))
-    }
 
     private func formatTime(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "0:00" }
