@@ -5,12 +5,23 @@ struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
     @ObservedObject private var shortcutSettings = ShortcutSettings.shared
     @AppStorage("subtitles.hideTranscriptToo") private var hideTranscriptToo = false
+    @AppStorage("home.displayName") private var displayName = "Eason"
     @State private var testing = false
     @State private var testResult: String?
     @State private var testOK = false
 
     var body: some View {
         Form {
+            Section {
+                TextField("问候称呼（默认 Eason）", text: $displayName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("首页")
+            } footer: {
+                Text("首页显示：晚上好，\(displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Eason" : displayName)")
+            }
+
             Section {
                 TextField("NAS 地址（局域网 IP）", text: $settings.host)
                     .textInputAutocapitalization(.never)
@@ -119,13 +130,13 @@ struct SettingsView: View {
                 Text(versionText).font(.caption2).foregroundStyle(.tertiary)
             }
         }
-        .navigationTitle("影子跟读 · v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")")
+        .navigationTitle("小影跟读 · v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")")
     }
 
     private var versionText: String {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
-        return "影子跟读 v\(version) (build \(build))"
+        return "小影跟读 v\(version) (build \(build))"
     }
 
     private func testConnection() async {

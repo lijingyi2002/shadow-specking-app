@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>小影跟读 · 节目页</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 2388px; height: 1668px; overflow: hidden; background: #FFF8EE; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif; color: #2B2D42; -webkit-font-smoothing: antialiased; }
+  .stage {
+    width: 1194px; height: 834px; transform: scale(2); transform-origin: top left;
+    position: relative; overflow: hidden;
+    background:
+      radial-gradient(560px 420px at 100% 0%, #FFE3D4 0%, transparent 72%),
+      radial-gradient(520px 400px at 0% 100%, #DDF4ED 0%, transparent 72%),
+      #FFF8EE;
+  }
+  .stage::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .35;
+    background-image: radial-gradient(rgba(120, 90, 60, .10) .7px, transparent .7px);
+    background-size: 5px 5px;
+  }
+  .topbar { height: 64px; padding: 0 32px; display: flex; align-items: center; gap: 28px; position: relative; z-index: 3; }
+  .brand { display: flex; align-items: center; gap: 11px; }
+  .logo { width: 38px; height: 38px; border-radius: 12px; box-shadow: 0 6px 14px rgba(255, 122, 89, .28); }
+  .wordmark { font-size: 21px; font-weight: 800; letter-spacing: .2px; line-height: 1.05; }
+  .tagline { font-size: 8px; font-weight: 700; letter-spacing: 1.8px; color: #A09385; margin-top: 3px; }
+  nav { display: flex; align-items: center; gap: 4px; margin-left: 16px; }
+  .nav-item { padding: 8px 16px; border-radius: 999px; font-size: 14px; font-weight: 600; color: #7A7480; text-decoration: none; }
+  .nav-item.active { color: #fff; background: #2B2D42; box-shadow: 0 5px 12px rgba(43, 45, 66, .18); }
+  .top-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .icon-btn { width: 38px; height: 38px; border-radius: 50%; border: 1px solid #EFE2D2; background: rgba(255,255,255,.78); display: grid; place-items: center; }
+  .parent-btn { height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid #EFE2D2; background: rgba(255,255,255,.78); font-size: 13px; font-weight: 600; color: #5F5B68; display: flex; align-items: center; gap: 6px; }
+  .avatar { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 15px; background: linear-gradient(140deg, #2FB7A8, #1E9E92); box-shadow: 0 5px 12px rgba(47, 183, 168, .25); }
+  main { padding: 4px 32px 0; position: relative; z-index: 2; }
+  .crumb { display: flex; align-items: center; gap: 7px; height: 24px; font-size: 12px; font-weight: 600; color: #8A8290; }
+  .crumb b { color: #2B2D42; font-weight: 700; }
+  .crumb .back { display: flex; align-items: center; gap: 3px; color: #6B6472; }
+  .show-head { display: flex; gap: 22px; height: 166px; margin-top: 6px; }
+  .show-art { width: 286px; height: 160px; border-radius: 22px; overflow: hidden; flex: 0 0 auto; box-shadow: 0 14px 30px rgba(64, 44, 28, .16); position: relative; background: #1C1D26; }
+  .show-art img { width: 100%; height: 100%; object-fit: cover; }
+  .show-info { flex: 1; padding-top: 2px; }
+  .show-info h1 { font-size: 36px; font-weight: 800; letter-spacing: -.7px; line-height: 1.05; }
+  .tags { display: flex; align-items: center; gap: 7px; margin-top: 8px; }
+  .tag { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 99px; background: #F8EEE1; color: #8A6B4E; }
+  .tag.teal { background: #DFF5F0; color: #1F8E82; }
+  .desc { font-size: 13px; line-height: 1.55; color: #6F6976; margin-top: 9px; max-width: 620px; }
+  .head-actions { display: flex; align-items: center; gap: 9px; margin-top: 11px; }
+  .btn-primary { height: 38px; padding: 0 17px; border-radius: 999px; border: none; background: #FF7A59; color: #fff; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 8px 18px rgba(255, 122, 89, .3); }
+  .btn-ghost { height: 38px; padding: 0 15px; border-radius: 999px; border: 1px solid #EADACA; background: rgba(255,255,255,.75); color: #5F5B68; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+  .head-meta { margin-left: 6px; font-size: 11.5px; color: #8A8290; font-weight: 600; }
+  .season-row { display: flex; align-items: center; gap: 8px; margin-top: 9px; height: 36px; }
+  .season { padding: 7px 15px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #7A7480; background: transparent; border: 1px solid transparent; }
+  .season.active { background: #2B2D42; color: #fff; box-shadow: 0 5px 12px rgba(43, 45, 66, .16); }
+  .season-count { margin-left: auto; font-size: 11.5px; color: #8A8290; font-weight: 600; }
+  .episodes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 6px; }
+  .ep { background: #fff; border-radius: 18px; overflow: hidden; border: 1px solid #F1E6D8; box-shadow: 0 9px 22px rgba(80, 60, 40, .06); }
+  .ep-thumb { height: 132px; position: relative; background: #EFE5D8; }
+  .ep-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .ep-thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(20,20,28,.42), transparent 52%); }
+  .ep-code { position: absolute; top: 8px; left: 8px; z-index: 2; font-size: 10px; font-weight: 800; padding: 4px 7px; border-radius: 8px; background: rgba(255,255,255,.92); color: #2B2D42; }
+  .ep-state { position: absolute; top: 8px; right: 8px; z-index: 2; font-size: 9.5px; font-weight: 700; padding: 4px 7px; border-radius: 99px; background: #FF7A59; color: #fff; }
+  .ep-state.mic { background: #2FB7A8; }
+  .ep-play { position: absolute; right: 9px; bottom: 8px; z-index: 2; width: 30px; height: 30px; border-radius: 50%; background: rgba(255,255,255,.94); display: grid; place-items: center; box-shadow: 0 3px 8px rgba(0,0,0,.2); }
+  .ep-progress { position: absolute; left: 8px; right: 8px; bottom: 7px; height: 4px; border-radius: 99px; background: rgba(255,255,255,.35); z-index: 2; overflow: hidden; }
+  .ep-progress span { display: block; height: 100%; background: #FF9A76; border-radius: 99px; }
+  .ep-body { padding: 9px 11px 10px; }
+  .ep-title { font-size: 14px; font-weight: 800; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ep-cn { font-size: 11px; color: #8A8290; margin-top: 3px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .ep-cn .rec { color: #1F8E82; font-weight: 700; font-size: 10px; }
+  .ep-cn .done { color: #B0694F; font-weight: 700; font-size: 10px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+        <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF9B72"/><stop offset="1" stop-color="#F2613F"/></linearGradient></defs>
+        <rect width="48" height="48" rx="14" fill="url(#lg)"/>
+        <circle cx="27.5" cy="28" r="11" fill="#2B2D42" opacity=".28"/>
+        <circle cx="21.5" cy="23.5" r="11" fill="#FFF8EE"/>
+        <path d="M19.2 18.4v10.2l8.2-5.1z" fill="#2B2D42"/>
+      </svg>
+      <div><div class="wordmark">小影跟读</div><div class="tagline">SHADOW READING</div></div>
+    </div>
+    <nav>
+      <a class="nav-item">首页</a>
+      <a class="nav-item active">节目</a>
+      <a class="nav-item">本地</a>
+    </nav>
+    <div class="top-actions">
+      <button class="icon-btn" aria-label="搜索">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#4A4654" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      </button>
+      <button class="parent-btn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5F5B68" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-2.9 8.2-7 10-4.1-1.8-7-5.5-7-10V6z"/></svg>
+        家长
+      </button>
+      <div class="avatar">E</div>
+    </div>
+  </header>
+
+  <main>
+    <div class="crumb">
+      <span class="back">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#6B6472" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+        我的节目
+      </span>
+      <span>/</span><b>Bluey</b>
+    </div>
+
+    <section class="show-head">
+      <div class="show-art"><img src="assets/bluey-01.jpg" alt="Bluey"></div>
+      <div class="show-info">
+        <h1>Bluey</h1>
+        <div class="tags">
+          <span class="tag">动画</span><span class="tag">家庭</span><span class="tag teal">第 1 季 · 24 集</span>
+          <span class="head-meta">已练 8 集 · 已录 12 句</span>
+        </div>
+        <div class="desc">Bluey 和妹妹 Bingo 把日常变成想象游戏。选一集：先听原声，再跟读、录音。</div>
+        <div class="head-actions">
+          <button class="btn-primary">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>
+            继续上次
+          </button>
+          <button class="btn-ghost">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#5F5B68" stroke-width="2" stroke-linejoin="round"><path d="M6 4h12a1 1 0 011 1v15l-7-4-7 4V5a1 1 0 011-1z"/></svg>
+            收藏
+          </button>
+          <button class="btn-ghost">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#5F5B68" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            从第 1 集开始
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <div class="season-row">
+      <span class="season active">第 1 季</span>
+      <span class="season">第 2 季</span>
+      <span class="season">第 3 季</span>
+      <span class="season-count">共 24 集 · 已练 8 集</span>
+    </div>
+
+    <div class="episodes">
+      <div class="ep">
+        <div class="ep-thumb"><img src="assets/bluey-01.jpg" alt=""><span class="ep-code">S1E01</span><span class="ep-state">继续</span><div class="ep-progress"><span style="width:52%"></span></div><div class="ep-play"><svg width="12" height="12" viewBox="0 0 24 24" fill="#2B2D42"><path d="M8 5v14l11-7z"/></svg></div></div>
+        <div class="ep-body"><div class="ep-title">Magic Xylophone</div><div class="ep-cn"><span>魔法木琴</span><span class="rec">已录 2 句</span></div></div>
+      </div>
+      <div class="ep">
+        <div class="ep-thumb"><img src="assets/bluey-02.jpg" alt=""><span class="ep-code">S1E02</span><span class="ep-state mic">已录 3 句</span><div class="ep-progress"><span style="width:100%"></span></div><div class="ep-play"><svg width="12" height="12" viewBox="0 0 24 24" fill="#2B2D42"><path d="M8 5v14l11-7z"/></svg></div></div>
+        <div class="ep-body"><div class="ep-title">Hospital</div><div class="ep-cn"><span>医院</span><span class="done">✓ 已练完</span></div></div>
+      </div>
+      <div class="ep">
+        <div class="ep-thumb"><img src="assets/bluey-03.jpg" alt=""><span class="ep-code">S1E03</span><span class="ep-state mic">已录 2 句</span><div class="ep-progress"><span style="width:100%"></span></div><div class="ep-play"><svg width="12" height="12" viewBox="0 0 24 24" fill="#2B2D42"><path d="M8 5v14l11-7z"/></svg></div></div>
+        <div class="ep-body"><div class="ep-title">Keepy Uppy</div><div class="ep-cn"><span>气球别落地</span><span class="done">✓ 已练完</span></div></div>
+      </div>
+      <div class="ep">
+        <div class="ep-thumb"><img src="assets/bluey-04.jpg" alt=""><span class="ep-code">S1E04</span><span class="ep-state mic">已录 1 句</span><div class="ep-progress"><span style="width:100%"></span></div><div class="ep-play"><svg width="12" height="12" viewBox="0 0 24 24" fill="#2B2D42"><path d="M8 5v14l11-7z"/></svg></div></div>
+        <div class="ep-body"><div class="ep-title">Daddy Robot</div><div class="ep-cn"><span>爸爸机器人</span><span class="done">✓ 已练完</span></div></div>
+      </div>
+      <div class="ep">
+        <div class="ep-thumb"><img src="assets/bluey-05.jpg" alt=""><span class="ep-code">S1E05</span><span class="ep-state mic">已录 1 句</span><div class="ep-progress"><span style="width:30%"></span></div><div class="ep-play"><svg width="12" height="12" viewBox="0 0 24 24" fill="#2B2D42"><path d="M8 5v14l11-7z"/></svg></div></div>
+        <div class="ep-body"><div class="ep-title">Shadowlands</div><div class="ep-cn"><span>影子王国</span><span class="rec">练到 2:10</span></div></div>
+      </div>
+      <div class="ep">
+        <div class="ep-thumb"><img src="assets/bluey-06.jpg" alt=""><span class="ep-code">S1E06</span><div class="ep-play"><svg width="12" height="12" viewBox="0 0 24 24" fill="#2B2D42"><path d="M8 5v14l11-7z"/></svg></div></div>
+        <div class="ep-body"><div class="ep-title">The Weekend</div><div class="ep-cn"><span>周末</span><span>未开始</span></div></div>
+      </div>
+      <div class="ep">
+        <div class="ep-thumb"><img src="assets/bluey-07.jpg" alt=""><span class="ep-code">S1E07</span><div class="ep-play"><svg width="12" height="12" viewBox="0 0 24 24" fill="#2B2D42"><path d="M8 5v14l11-7z"/></svg></div></div>
+        <div class="ep-body"><div class="ep-title">BBQ</div><div class="ep-cn"><span>烧烤</span><span>未开始</span></div></div>
+      </div>
+      <div class="ep">
+        <div class="ep-thumb"><img src="assets/bluey-08.jpg" alt=""><span class="ep-code">S1E08</span><div class="ep-play"><svg width="12" height="12" viewBox="0 0 24 24" fill="#2B2D42"><path d="M8 5v14l11-7z"/></svg></div></div>
+        <div class="ep-body"><div class="ep-title">Fruitbat</div><div class="ep-cn"><span>果蝠</span><span>未开始</span></div></div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

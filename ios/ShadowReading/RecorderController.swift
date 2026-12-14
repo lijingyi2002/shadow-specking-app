@@ -185,7 +185,7 @@ final class RecorderController: NSObject, ObservableObject {
             .sorted { $0.lineIndex < $1.lineIndex }
     }
 
-    static func safeMediaID(_ mediaID: String) -> String {
+    nonisolated static func safeMediaID(_ mediaID: String) -> String {
         let safe = mediaID
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: ":", with: "_")
@@ -193,7 +193,7 @@ final class RecorderController: NSObject, ObservableObject {
         return String(safe.prefix(60))
     }
 
-    static func parseMediaAndLine(_ url: URL) -> (mediaID: String, line: Int) {
+    nonisolated static func parseMediaAndLine(_ url: URL) -> (mediaID: String, line: Int) {
         let name = url.deletingPathExtension().lastPathComponent
         let parts = name.components(separatedBy: "-L")
         guard parts.count >= 2 else { return (name, -1) }

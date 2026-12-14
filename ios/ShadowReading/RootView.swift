@@ -4,10 +4,10 @@ struct RootView: View {
     @StateObject private var settings = SettingsStore()
 
     var body: some View {
-        NavigationStack {
-            if settings.hasSavedConfiguration {
-                BrowserView(settings: settings)
-            } else {
+        if settings.hasSavedConfiguration {
+            HomeView(settings: settings)
+        } else {
+            NavigationStack {
                 SettingsView(settings: settings)
             }
         }

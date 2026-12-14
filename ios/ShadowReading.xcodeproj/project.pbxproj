@@ -11,6 +11,7 @@
 		04F2E3BB0BB32D77C5C2992B /* PlayerLayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3153FC62AB1EC7AD7C4E810A /* PlayerLayerView.swift */; };
 		061817A7F6B369A7A47B3463 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3320F1CF4D15D3F455A9621B /* App.swift */; };
 		0882090CC31155079502197A /* LocalRangeServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 347303941FA1EA96BAD43491 /* LocalRangeServer.swift */; };
+		13B730AD6A5568E2D751DD16 /* ThumbnailStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A153AAEAD9F984061F4E8412 /* ThumbnailStore.swift */; };
 		1541FA1685A795D7790AE5C6 /* VLCPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BBC52F3CA5C5AE4F0BB47B8 /* VLCPlayerView.swift */; };
 		1D20673C45143B7CA832E36C /* MobileVLCKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 056E3A68FAF6CA548AF1DBB2 /* MobileVLCKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		21C15A50FBD1D32995F20A4D /* VLCProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACF580F9266357284CD7B78F /* VLCProbe.swift */; };
@@ -22,9 +23,12 @@
 		39213C5B40CB2759F8D7B6C1 /* RecorderController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BA6B038EFDE7C03404D44A3 /* RecorderController.swift */; };
 		3A0F24D42A6A9769EB6A3813 /* SRTCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DAB6922797549510A8F1D71F /* SRTCore.framework */; };
 		3DD2F246CFF802D03E080595 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E81E29E7B93B757BC38BFCE /* SettingsView.swift */; };
+		3E554011F4F3770B979C95DB /* NASLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F90D1953C98C98E298BA757 /* NASLibrary.swift */; };
 		4415909E208EABC9BCAC36AD /* KeyboardShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D9DE1B861E4C5B28053C763 /* KeyboardShortcuts.swift */; };
 		4DE4A77B7DD1A4D777330868 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 46F5011BE4A12356B47C5F07 /* libsqlite3.tbd */; };
 		5953E7FD647FB40369D09F49 /* PlayerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCCC20BD9BE93C45701BBD98 /* PlayerScreen.swift */; };
+		6EE810D413AE7156B0BC7A37 /* ShowPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 816FF020C861360B99CB8372 /* ShowPage.swift */; };
+		76576E24D01DB06E442815E3 /* BrandTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC734A6145ECD44223C78A0E /* BrandTheme.swift */; };
 		7A5E80002DC55AC42565E377 /* SRTParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2C8098CE7DDEB6BA86D333 /* SRTParser.swift */; };
 		7B57BE2DCB983BC8D169A5F9 /* SubtitleSegmenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ECAB7454BEA31036A19E5D1 /* SubtitleSegmenter.swift */; };
 		8BF3A2CE9FBDF1AC2EBA9DC5 /* SharedSRT.swift in Sources */ = {isa = PBXBuildFile; fileRef = 718D6DCD5ADA920C4527BC69 /* SharedSRT.swift */; };
@@ -37,12 +41,15 @@
 		BBB1C1AEC5B96551EC4CA42A /* HardsubMaskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652C3260C5AF5EB449079CC /* HardsubMaskView.swift */; };
 		BD5D0D2C2C4D868354D10ADF /* VocabularySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE9D223A216D45C5DE6B8F20 /* VocabularySheet.swift */; };
 		C3D3571EFB848CD02F0D035E /* MKVSubtitleExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */; };
+		CA60C4FA3B816F62AFF27287 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9AEC476137CD08E73146C7F /* HomeView.swift */; };
+		D26247A7CD5AAFBCBC34A7B0 /* ParentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9849D0DEFD5F05DC8DF514C0 /* ParentView.swift */; };
 		D4B38781C890702BE716E249 /* ShortcutSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA8491D470F93E708E474E6 /* ShortcutSettings.swift */; };
 		E2C704035731AC613CAF1AF4 /* OpenAITranslator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D03982C46307A2CBAD620CAA /* OpenAITranslator.swift */; };
 		EA3FBC9CCFB5CBCEB09005A9 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 871020A0DDD5CE9B77F49490 /* RootView.swift */; };
 		EACC664B75573271D5619982 /* SharedVocabulary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F30D6D1B40935E034F3D899 /* SharedVocabulary.swift */; };
 		F1ED334936A226252FCB6B37 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = C9C1E9925CE5A3C059419B20 /* AMSMB2 */; };
 		F835D19872C5A0CD6140666B /* Diagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B19C87D97C119E35DEE0A3F /* Diagnostics.swift */; };
+		FA248BE0870102B210B198A5 /* PlaybackLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE166DA0937114DBCB59840 /* PlaybackLauncher.swift */; };
 		FF149053D36CD6397C1D821B /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C1EAFCD7DEBD2AA02FB905E /* BrowserView.swift */; };
 /* End PBXBuildFile section */
 
@@ -63,6 +70,7 @@
 /* Begin PBXFileReference section */
 		03C7955B7F2AEA4BDAE5292B /* AMSMB2 */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AMSMB2; path = ../vendor/AMSMB2; sourceTree = SOURCE_ROOT; };
 		056E3A68FAF6CA548AF1DBB2 /* MobileVLCKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MobileVLCKit.framework; path = ../vendor/MobileVLCKit.framework; sourceTree = "<group>"; };
+		0F90D1953C98C98E298BA757 /* NASLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NASLibrary.swift; sourceTree = "<group>"; };
 		12EF23D5BD732F35CD2FC89E /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		1BAD1721DA84D8557845A828 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1F30D6D1B40935E034F3D899 /* SharedVocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedVocabulary.swift; sourceTree = "<group>"; };
@@ -75,6 +83,7 @@
 		3320F1CF4D15D3F455A9621B /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		347303941FA1EA96BAD43491 /* LocalRangeServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalRangeServer.swift; sourceTree = "<group>"; };
 		46F5011BE4A12356B47C5F07 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
+		4FE166DA0937114DBCB59840 /* PlaybackLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackLauncher.swift; sourceTree = "<group>"; };
 		56BEC93671B5A3BAAB875B17 /* SMBClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBClient.swift; sourceTree = "<group>"; };
 		5E81E29E7B93B757BC38BFCE /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		63F81C4248B9916AB46AF702 /* PlaybackHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackHistoryStore.swift; sourceTree = "<group>"; };
@@ -84,20 +93,25 @@
 		769DA9E13D16227BA9786D67 /* TranscriptPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptPane.swift; sourceTree = "<group>"; };
 		7BA6B038EFDE7C03404D44A3 /* RecorderController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecorderController.swift; sourceTree = "<group>"; };
 		7D9DE1B861E4C5B28053C763 /* KeyboardShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardShortcuts.swift; sourceTree = "<group>"; };
+		816FF020C861360B99CB8372 /* ShowPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShowPage.swift; sourceTree = "<group>"; };
 		84778E96E7D3079334E7B039 /* VLCPlayerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VLCPlayerScreen.swift; sourceTree = "<group>"; };
 		871020A0DDD5CE9B77F49490 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		8A7D8D8E4404EBB12DCB0479 /* VocabularyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularyStore.swift; sourceTree = "<group>"; };
 		8D2C8098CE7DDEB6BA86D333 /* SRTParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SRTParser.swift; sourceTree = "<group>"; };
 		8ECAB7454BEA31036A19E5D1 /* SubtitleSegmenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleSegmenter.swift; sourceTree = "<group>"; };
+		9849D0DEFD5F05DC8DF514C0 /* ParentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParentView.swift; sourceTree = "<group>"; };
 		9BBC52F3CA5C5AE4F0BB47B8 /* VLCPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VLCPlayerView.swift; sourceTree = "<group>"; };
+		A153AAEAD9F984061F4E8412 /* ThumbnailStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailStore.swift; sourceTree = "<group>"; };
 		A6FF08BE8F963B1374E1EBAB /* DictionaryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryService.swift; sourceTree = "<group>"; };
 		A8DC251869E188566AFC660F /* ShadowReading.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ShadowReading.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ACF580F9266357284CD7B78F /* VLCProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VLCProbe.swift; sourceTree = "<group>"; };
 		B5172AB40013442511AEDD54 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
+		BC734A6145ECD44223C78A0E /* BrandTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandTheme.swift; sourceTree = "<group>"; };
 		D03982C46307A2CBAD620CAA /* OpenAITranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAITranslator.swift; sourceTree = "<group>"; };
 		D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MKVSubtitleExtractor.swift; sourceTree = "<group>"; };
 		DAB6922797549510A8F1D71F /* SRTCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SRTCore.framework; path = ../core/build/bin/iosArm64/debugFramework/SRTCore.framework; sourceTree = "<group>"; };
 		DE9D223A216D45C5DE6B8F20 /* VocabularySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularySheet.swift; sourceTree = "<group>"; };
+		F9AEC476137CD08E73146C7F /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		FCCC20BD9BE93C45701BBD98 /* PlayerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerScreen.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -166,6 +180,20 @@
 			path = SMB;
 			sourceTree = "<group>";
 		};
+		7CA730FFE9E3F987C1254AC3 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				BC734A6145ECD44223C78A0E /* BrandTheme.swift */,
+				F9AEC476137CD08E73146C7F /* HomeView.swift */,
+				0F90D1953C98C98E298BA757 /* NASLibrary.swift */,
+				9849D0DEFD5F05DC8DF514C0 /* ParentView.swift */,
+				4FE166DA0937114DBCB59840 /* PlaybackLauncher.swift */,
+				816FF020C861360B99CB8372 /* ShowPage.swift */,
+				A153AAEAD9F984061F4E8412 /* ThumbnailStore.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
 		81E2DD5E031ADDC15C5E4890 /* ShadowReading */ = {
 			isa = PBXGroup;
 			children = (
@@ -192,6 +220,7 @@
 				8A7D8D8E4404EBB12DCB0479 /* VocabularyStore.swift */,
 				91CE1F469B991C2AD499EECB /* Player */,
 				4F43E943F06D5BCBEF3CBBB9 /* SMB */,
+				7CA730FFE9E3F987C1254AC3 /* UI */,
 				1105225F68A5F6EFB7A5137E /* Views */,
 			);
 			path = ShadowReading;
@@ -282,17 +311,22 @@
 			buildActionMask = 2147483647;
 			files = (
 				061817A7F6B369A7A47B3463 /* App.swift in Sources */,
+				76576E24D01DB06E442815E3 /* BrandTheme.swift in Sources */,
 				FF149053D36CD6397C1D821B /* BrowserView.swift in Sources */,
 				F835D19872C5A0CD6140666B /* Diagnostics.swift in Sources */,
 				29FDE1CDF9E431A84BC630D9 /* DictionaryService.swift in Sources */,
 				BBB1C1AEC5B96551EC4CA42A /* HardsubMaskView.swift in Sources */,
+				CA60C4FA3B816F62AFF27287 /* HomeView.swift in Sources */,
 				4415909E208EABC9BCAC36AD /* KeyboardShortcuts.swift in Sources */,
 				AD9739007B9F6A5870344865 /* KeychainStore.swift in Sources */,
 				AE8DCDED941512BE4285816C /* LocalMediaView.swift in Sources */,
 				0882090CC31155079502197A /* LocalRangeServer.swift in Sources */,
 				C3D3571EFB848CD02F0D035E /* MKVSubtitleExtractor.swift in Sources */,
+				3E554011F4F3770B979C95DB /* NASLibrary.swift in Sources */,
 				E2C704035731AC613CAF1AF4 /* OpenAITranslator.swift in Sources */,
+				D26247A7CD5AAFBCBC34A7B0 /* ParentView.swift in Sources */,
 				278B5BAD3670BA85A3A7FD7B /* PlaybackHistoryStore.swift in Sources */,
+				FA248BE0870102B210B198A5 /* PlaybackLauncher.swift in Sources */,
 				04F2E3BB0BB32D77C5C2992B /* PlayerLayerView.swift in Sources */,
 				5953E7FD647FB40369D09F49 /* PlayerScreen.swift in Sources */,
 				39213C5B40CB2759F8D7B6C1 /* RecorderController.swift in Sources */,
@@ -304,7 +338,9 @@
 				8BF3A2CE9FBDF1AC2EBA9DC5 /* SharedSRT.swift in Sources */,
 				EACC664B75573271D5619982 /* SharedVocabulary.swift in Sources */,
 				D4B38781C890702BE716E249 /* ShortcutSettings.swift in Sources */,
+				6EE810D413AE7156B0BC7A37 /* ShowPage.swift in Sources */,
 				7B57BE2DCB983BC8D169A5F9 /* SubtitleSegmenter.swift in Sources */,
+				13B730AD6A5568E2D751DD16 /* ThumbnailStore.swift in Sources */,
 				B57BE12EE01C2A54E758D77E /* TranscriptPane.swift in Sources */,
 				324B11C7D74DCCB1A38B8901 /* TranslationCache.swift in Sources */,
 				30D9B8D49E8F52F6D9537B25 /* VLCPlayerScreen.swift in Sources */,
@@ -390,7 +426,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -398,12 +434,12 @@
 					"\"../vendor\"",
 				);
 				INFOPLIST_FILE = ShadowReading/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "影子跟读";
+				INFOPLIST_KEY_CFBundleDisplayName = "小影跟读";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.8.5;
+				MARKETING_VERSION = 0.9.0;
 				OTHER_LDFLAGS = "$(inherited) -ObjC -lc++ -lz -lbz2 -liconv -lxml2 -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework SystemConfiguration -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.lizhenbang.shadowreading;
 				PRODUCT_NAME = ShadowReading;
@@ -417,7 +453,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -425,12 +461,12 @@
 					"\"../vendor\"",
 				);
 				INFOPLIST_FILE = ShadowReading/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "影子跟读";
+				INFOPLIST_KEY_CFBundleDisplayName = "小影跟读";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.8.5;
+				MARKETING_VERSION = 0.9.0;
 				OTHER_LDFLAGS = "$(inherited) -ObjC -lc++ -lz -lbz2 -liconv -lxml2 -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework SystemConfiguration -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.lizhenbang.shadowreading;
 				PRODUCT_NAME = ShadowReading;
