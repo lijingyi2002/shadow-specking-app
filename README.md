@@ -19,6 +19,7 @@
 - SQLite 跨视频词汇工坊（按播放顺序聚合）、英文释义/词性、简单复习流程；
 - 播放历史/断点续播、倍速（0.5×~2×）、字幕时间轴 ±0.2s 调整；
 - MKV 导航压力测试脚本（`SMR_NAV_STRESS=1`，见 `docs/NAVIGATION-STRESS.md`）；
+- 跟读录音 MVP：暂停当前句 → 录音（最长 20s）→ 回放录音；MP4/MKV 共用 `RecorderController`；
 - MKV/HEVC 10-bit/Opus：VLCKit 引擎；iPad 端提取内嵌 SRT，接入叠字/台本/自动暂停/词汇/翻译；字幕优先写回源目录；
 - Kotlin commonTest 覆盖 SRT 解析；macOS arm64 测试通过。
 

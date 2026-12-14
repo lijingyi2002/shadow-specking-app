@@ -720,6 +720,7 @@ struct VLCPlayerScreen: View {
     @State private var appleTranslationConfig: TranslationSession.Configuration?
     @State private var showVocabulary = false
     @State private var showTranscript = true
+    @StateObject private var recorder = RecorderController()
 
     init(item: PlaybackItem, settings: SettingsStore, client: SMBClient?) {
         _model = StateObject(wrappedValue: VLCPlayerViewModel(item: item, client: client))
@@ -786,7 +787,19 @@ struct VLCPlayerScreen: View {
                 )
             }
         }
-        .onDisappear { model.stop() }
+        .onDisappear {
+            model.stop()
+            recorder.cleanup()
+        }
+    }
+
+    private func startRecording() {
+        model.player.pause()
+        let line = model.currentLine
+        let duration = line.map { min(max($0.end - $0.start + 0.8, 3), 20) } ?? 10
+        let mediaID = model.item.videoPath
+        let index = model.currentIndex
+        Task { await recorder.start(mediaID: mediaID, lineIndex: index, maxDuration: duration) }
     }
 
     private var header: some View {
@@ -900,6 +913,12 @@ struct VLCPlayerScreen: View {
                     .padding(.horizontal, 24)
                     .padding(.bottom, 96)
             }
+
+            RecordingBar(recorder: recorder) {
+                startRecording()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .padding(12)
 
             if let resumed = model.resumedFrom {
                 HStack(spacing: 10) {

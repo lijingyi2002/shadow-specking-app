@@ -510,6 +510,7 @@ struct PlayerScreen: View {
     @AppStorage("subtitles.hideTranscriptToo") private var hideTranscriptToo = false
     @State private var showMaskSettings = false
     @State private var showTranscript = true
+    @StateObject private var recorder = RecorderController()
     @State private var showVocabulary = false
 
     init(item: PlaybackItem, client: SMBClient?, settings: SettingsStore) {
@@ -577,7 +578,19 @@ struct PlayerScreen: View {
                 startAppleTranslation()
             }
         }
-        .onDisappear { model.stop() }
+        .onDisappear {
+            model.stop()
+            recorder.cleanup()
+        }
+    }
+
+    private func startRecording() {
+        model.player.pause()
+        let line = model.currentLine
+        let duration = line.map { min(max($0.end - $0.start + 0.8, 3), 20) } ?? 10
+        let mediaID = model.item.videoPath
+        let index = model.currentIndex
+        Task { await recorder.start(mediaID: mediaID, lineIndex: index, maxDuration: duration) }
     }
 
     private var header: some View {
@@ -796,6 +809,12 @@ struct PlayerScreen: View {
                     .padding(18)
                     .background(.black.opacity(0.55), in: Circle())
             }
+
+            RecordingBar(recorder: recorder) {
+                startRecording()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .padding(12)
 
             if let resumed = model.resumedFrom, !model.isSeeking {
                 HStack(spacing: 10) {
