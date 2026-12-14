@@ -536,6 +536,10 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         try? await Task.sleep(nanoseconds: 500_000_000)
         let count = max(1, Int(ProcessInfo.processInfo.environment["SMR_NAV_STRESS_COUNT"] ?? "12") ?? 12)
         let mode = ProcessInfo.processInfo.environment["SMR_NAV_STRESS_MODE"] ?? "mixed"
+        if mode == "autopause" {
+            await runAutoPauseStress(count: count)
+            return
+        }
         let plan: [(String, Int)]
         switch mode {
         case "next":
@@ -583,6 +587,32 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
                 stressLog("MISMATCH i=\(index) target=\(target) finalIndex=\(finalIndex) targetStart=\(fmt(targetStart)) finalTime=\(fmt(finalTime))")
             }
             try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        stressLog("END")
+    }
+
+    /// 专门验证：跳到短句后，是否在该句句尾自动暂停（而不是跑到下一句才停）。
+    private func runAutoPauseStress(count: Int) async {
+        let candidates = lines.enumerated().filter { _, line in
+            let d = line.end - line.start
+            return d > 0.15 && d <= 1.3
+        }.sorted { ($0.element.end - $0.element.start) < ($1.element.end - $1.element.start) }
+        let selected = Array(candidates.prefix(count))
+        stressLog("BEGIN mode=autopause count=\(selected.count) lines=\(lines.count)")
+        for (i, pair) in selected.enumerated() {
+            let (index, line) = pair
+            let dur = line.end - line.start
+            stressLog("AUTOPAUSE i=\(i) target=\(index) start=\(fmt(line.start)) end=\(fmt(line.end)) dur=\(fmt(dur))")
+            seekToLine(line)
+            let deadline = Date().addingTimeInterval(dur + 5.0)
+            var ok = false
+            while Date() < deadline {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                if awaitingReplay, currentIndex == index { ok = true; break }
+                if Task.isCancelled { break }
+            }
+            stressLog("AUTOPAUSE_RESULT i=\(i) target=\(index) ok=\(ok) index=\(currentIndex) time=\(fmt(rawTime())) awaiting=\(awaitingReplay)")
+            try? await Task.sleep(nanoseconds: 500_000_000)
         }
         stressLog("END")
     }
@@ -649,13 +679,28 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
                 return
             }
         }
-        // Seek 后 VLC 的时间可能抖回 10~100ms；给当前句一个稳定窗口，
-        // 窗口内只更新时间显示，不允许回退/触发自动暂停。
+        // Seek 后 VLC 的时间可能抖回 10~100ms；给当前句一个稳定窗口。
+        // 窗口内锁定目标句：不回退、也不越过目标句；如果目标句句尾已到，
+        // 就在目标句暂停（4K Seek 慢时尤其容易在短句尾部才清 pending）。
         if let grace = navigationGraceUntil {
             if Date() < grace {
-                let computed = lineIndex(at: subtitleTime)
-                if computed > currentIndex { currentIndex = computed }
+                let locked = currentIndex
                 lastSubtitleTime = subtitleTime
+                if mode == .autoPause,
+                   player.isPlaying,
+                   !awaitingReplay,
+                   locked >= 0, locked < lines.count {
+                    let end = lines[locked].end + subtitleOffset
+                    if subtitleTime >= end - 0.06 {
+                        player.pause()
+                        if time > end + 0.05 {
+                            rawSeek(to: max(0, end))
+                        }
+                        awaitingReplay = true
+                        Diagnostics.log("autopause line=\(locked) end=\(String(format: "%.2f", end)) grace")
+                        return
+                    }
+                }
                 return
             }
             navigationGraceUntil = nil

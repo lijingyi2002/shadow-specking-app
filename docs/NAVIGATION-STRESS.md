@@ -6,7 +6,7 @@
 
 ```bash
 SMR_NAV_STRESS=1
-SMR_NAV_STRESS_MODE=next|prev|multi
+SMR_NAV_STRESS_MODE=next|prev|multi|autopause
 SMR_NAV_STRESS_COUNT=20
 ```
 
@@ -36,3 +36,11 @@ targetStart=6.220 finalTime=6.210 finalIndex=1
 | multi（±3 句） | 8 | 0 |
 
 next 测试中采样到多次自动暂停（`awaiting=true`），说明句尾暂停也在生效。
+
+## 短句自动暂停专项（autopause 模式）
+
+`SMR_NAV_STRESS_MODE=autopause`：按句时长从短到长，跳到目标句后等待它在本句句尾自动暂停。
+
+- 修复前 12 条：2 条失败（target=5、102），停到下一句。
+- 修复后 12 条：12/12 通过（含 target=5、102）。
+- 修复后 next 20 回归：0 MISMATCH。
