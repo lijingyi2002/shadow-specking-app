@@ -34,6 +34,10 @@ final class RecorderController: NSObject, ObservableObject {
     private var startedAt: Date?
     private var maxDuration: TimeInterval = 120
     private var autoStopTask: DispatchWorkItem?
+    private var speechDetected = false
+    private var silenceSeconds: TimeInterval = 0
+    private let silenceThresholdDB: Float = -38
+    private let silenceAutoStopSeconds: TimeInterval = 1.5
 
     override init() {
         super.init()
@@ -68,9 +72,12 @@ final class RecorderController: NSObject, ObservableObject {
                 errorMessage = "录音启动失败"
                 return false
             }
+            rec.isMeteringEnabled = true
             recorder = rec
             startedAt = Date()
             elapsed = 0
+            speechDetected = false
+            silenceSeconds = 0
             isRecording = true
             lastRecordingURL = url
             self.maxDuration = min(max(maxDuration, 5), 120)
@@ -162,6 +169,8 @@ final class RecorderController: NSObject, ObservableObject {
         recorder = nil
         isRecording = false
         startedAt = nil
+        speechDetected = false
+        silenceSeconds = 0
         activatePlaybackSession()
         refreshRecordings()
     }
@@ -187,6 +196,19 @@ final class RecorderController: NSObject, ObservableObject {
     private func tick() {
         guard isRecording, let startedAt else { return }
         elapsed = Date().timeIntervalSince(startedAt)
+
+        // 检测到说话后，停顿 1.5 秒自动停止；没开口前不会自动停。
+        recorder?.updateMeters()
+        let power = recorder?.averagePower(forChannel: 0) ?? -160
+        if power > silenceThresholdDB {
+            speechDetected = true
+            silenceSeconds = 0
+        } else if speechDetected {
+            silenceSeconds += 0.1
+            if silenceSeconds >= silenceAutoStopSeconds {
+                finishRecording()
+            }
+        }
     }
 
     private func requestMicrophonePermission() async -> Bool {
@@ -293,6 +315,7 @@ struct RecordingBar: View {
         .padding(.vertical, 8)
         .background(.black.opacity(0.68), in: Capsule())
         .foregroundStyle(.white)
+        .help("点按录音/停止；也可按住 Q 录音、松开停止；说话后停顿 1.5 秒自动停止")
         .sheet(isPresented: $showRecordings) {
             RecordingListView(recorder: recorder)
         }

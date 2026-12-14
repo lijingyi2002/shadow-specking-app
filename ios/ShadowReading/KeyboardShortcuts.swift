@@ -5,23 +5,72 @@ import UIKit
 struct KeyboardShortcuts: UIViewControllerRepresentable {
     let bindings: [ShortcutAction: String]
     let handlers: [ShortcutAction: () -> Void]
+    let onRecordDown: (() -> Void)?
+    let onRecordUp: (() -> Void)?
+
+    init(
+        bindings: [ShortcutAction: String],
+        handlers: [ShortcutAction: () -> Void],
+        onRecordDown: (() -> Void)? = nil,
+        onRecordUp: (() -> Void)? = nil
+    ) {
+        self.bindings = bindings
+        self.handlers = handlers
+        self.onRecordDown = onRecordDown
+        self.onRecordUp = onRecordUp
+    }
 
     func makeUIViewController(context: Context) -> KeyboardCommandController {
         let controller = KeyboardCommandController()
         controller.apply(bindings: bindings, handlers: handlers)
+        controller.onRecordDown = onRecordDown
+        controller.onRecordUp = onRecordUp
         return controller
     }
 
     func updateUIViewController(_ uiViewController: KeyboardCommandController, context: Context) {
         uiViewController.apply(bindings: bindings, handlers: handlers)
+        uiViewController.onRecordDown = onRecordDown
+        uiViewController.onRecordUp = onRecordUp
     }
 }
 
 final class KeyboardCommandController: UIViewController {
     private var bindings: [ShortcutAction: String] = [:]
     private var handlers: [ShortcutAction: () -> Void] = [:]
+    var onRecordDown: (() -> Void)?
+    var onRecordUp: (() -> Void)?
 
     override var canBecomeFirstResponder: Bool { true }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: isQKey) {
+            onRecordDown?()
+            return
+        }
+        super.pressesBegan(presses, with: event)
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: isQKey) {
+            onRecordUp?()
+            return
+        }
+        super.pressesEnded(presses, with: event)
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: isQKey) {
+            onRecordUp?()
+            return
+        }
+        super.pressesCancelled(presses, with: event)
+    }
+
+    private func isQKey(_ press: UIPress) -> Bool {
+        guard let key = press.key else { return false }
+        return key.charactersIgnoringModifiers.lowercased() == "q"
+    }
 
     func apply(bindings: [ShortcutAction: String], handlers: [ShortcutAction: () -> Void]) {
         self.bindings = bindings

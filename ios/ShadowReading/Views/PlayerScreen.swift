@@ -511,6 +511,7 @@ struct PlayerScreen: View {
     @State private var showMaskSettings = false
     @State private var showTranscript = true
     @StateObject private var recorder = RecorderController()
+    @State private var recordKeyHeld = false
     @State private var showVocabulary = false
 
     init(item: PlaybackItem, client: SMBClient?, settings: SettingsStore) {
@@ -557,7 +558,15 @@ struct PlayerScreen: View {
                     .nextPlaybackRate: { model.cycleRate() },
                     .subtitleDelayMinus: { model.adjustSubtitleOffset(-0.2) },
                     .subtitleDelayPlus: { model.adjustSubtitleOffset(0.2) },
-                ]
+                ],
+                onRecordDown: {
+                    recordKeyHeld = true
+                    startRecording(holdKey: true)
+                },
+                onRecordUp: {
+                    recordKeyHeld = false
+                    recorder.stop()
+                }
             )
             .frame(width: 0, height: 0)
         )
@@ -584,12 +593,18 @@ struct PlayerScreen: View {
         }
     }
 
-    private func startRecording() {
+    private func startRecording(holdKey: Bool = false) {
+        guard !recorder.isRecording else { return }
         model.player.pause()
         let mediaID = model.item.videoPath
         let index = model.currentIndex
-        // 手动停止为主；120s 只是安全上限，避免用户停顿被误判为录完。
-        Task { await recorder.start(mediaID: mediaID, lineIndex: index, maxDuration: 120) }
+        // 手动停止为主；说话后停顿 1.5s 自动停；120s 只是安全上限。
+        Task {
+            let started = await recorder.start(mediaID: mediaID, lineIndex: index, maxDuration: 120)
+            if holdKey, started, !recordKeyHeld {
+                recorder.stop()
+            }
+        }
     }
 
     private var header: some View {
