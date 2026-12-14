@@ -146,4 +146,5 @@
 - 首页：`docs/evidence/home-v090c.png`
 - 节目页：`docs/evidence/show-v090b.png`
 - 真实 NAS 播放/自动暂停：`docs/evidence/autoplay-nas-v090.png`
+- 真实 NAS MP4 播放：`docs/evidence/autoplay-mp4-nas-v090.png`
 - 真实 NAS 下 `next` 压力测试 5 次 0 MISMATCH。
