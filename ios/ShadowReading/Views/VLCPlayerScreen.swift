@@ -555,6 +555,11 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
                 ("next", 1), ("prev", -1), ("next3", 3), ("next", 1),
             ]
         }
+        if mode == "next", currentIndex > 10, let first = lines.dropFirst().first {
+            // 从续播位置（可能接近片尾）回到开头，避免全被 clamp 到片尾。
+            seekToLine(first)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
         if mode == "prev" {
             // 先往前推 10 句，避免在开头无法继续上一句。
             for _ in 0..<10 {
