@@ -514,7 +514,10 @@ struct PlayerScreen: View {
     @State private var recordKeyHeld = false
 
     private var recordingsByLine: [Int: RecordingItem] {
-        Dictionary(uniqueKeysWithValues: recorder.recordings.map { ($0.lineIndex, $0) })
+        Dictionary(
+            recorder.recordings.map { ($0.lineIndex, $0) },
+            uniquingKeysWith: { first, second in first.date >= second.date ? first : second }
+        )
     }
     @State private var showVocabulary = false
 

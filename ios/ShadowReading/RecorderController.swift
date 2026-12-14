@@ -176,6 +176,12 @@ final class RecorderController: NSObject, ObservableObject {
                     size: Int64(values?.fileSize ?? 0)
                 )
             }
+            .sorted { $0.date > $1.date }
+            .reduce(into: [RecordingItem]()) { result, item in
+                if !result.contains(where: { $0.lineIndex == item.lineIndex }) {
+                    result.append(item)
+                }
+            }
             .sorted { $0.lineIndex < $1.lineIndex }
     }
 
