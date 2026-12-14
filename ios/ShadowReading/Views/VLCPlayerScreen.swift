@@ -37,7 +37,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private var pendingDeadline: Date?
     private var pollTimer: Timer?
     private var stressTask: Task<Void, Never>?
-    private let lineBoundaryTolerance: Double = 0.25
+    private let lineBoundaryTolerance: Double = 0.06
     private var navigationGraceUntil: Date?
     private var lastSubtitleTime: Double = 0
 
@@ -611,8 +611,14 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
             seekToLine(line)
             let deadline = Date().addingTimeInterval(dur + 5.0)
             var ok = false
+            var lastSample = Date.distantPast
             while Date() < deadline {
                 try? await Task.sleep(nanoseconds: 100_000_000)
+                if Date().timeIntervalSince(lastSample) >= 0.2 {
+                    lastSample = Date()
+                    let grace = navigationGraceUntil.map { String(format: "%.2f", $0.timeIntervalSinceNow) } ?? "-"
+                    stressLog("AP_SAMPLE i=\(i) target=\(index) time=\(fmt(rawTime())) index=\(currentIndex) pending=\(pendingDescription()) awaiting=\(awaitingReplay) playing=\(player.isPlaying) grace=\(grace) last=\(fmt(lastSubtitleTime))")
+                }
                 if awaitingReplay, currentIndex == index { ok = true; break }
                 if Task.isCancelled { break }
             }
