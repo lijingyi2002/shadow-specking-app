@@ -723,6 +723,10 @@ struct VLCPlayerScreen: View {
     @StateObject private var recorder = RecorderController()
     @State private var recordKeyHeld = false
 
+    private var recordingsByLine: [Int: RecordingItem] {
+        Dictionary(uniqueKeysWithValues: recorder.recordings.map { ($0.lineIndex, $0) })
+    }
+
     init(item: PlaybackItem, settings: SettingsStore, client: SMBClient?) {
         _model = StateObject(wrappedValue: VLCPlayerViewModel(item: item, client: client))
         self.settings = settings
@@ -741,11 +745,23 @@ struct VLCPlayerScreen: View {
                         showEnglish: model.showEnglish,
                         showChinese: model.showChinese,
                         onSeek: { line in
+                            recorder.stopPlayback()
                             model.seekToLine(line)
                         },
                         onPrevious: { model.jump(by: -1) },
                         onNext: { model.jump(by: 1) },
-                        onClose: { showTranscript = false }
+                        onClose: { showTranscript = false },
+                        recordings: recordingsByLine,
+                        playingRecordingURL: recorder.lastRecordingURL,
+                        isPlayingRecording: recorder.isPlayingRecording,
+                        onPlayRecording: { rec in
+                            if recorder.isPlayingRecording && recorder.lastRecordingURL == rec.url {
+                                recorder.stopPlayback()
+                            } else {
+                                recorder.play(url: rec.url)
+                            }
+                        },
+                        onDeleteRecording: { recorder.delete($0) }
                     )
                     .frame(width: 380)
                 }
@@ -795,6 +811,9 @@ struct VLCPlayerScreen: View {
                     target: Locale.Language(identifier: "zh-Hans")
                 )
             }
+        }
+        .onAppear {
+            recorder.bind(mediaID: model.item.videoPath)
         }
         .onDisappear {
             model.stop()

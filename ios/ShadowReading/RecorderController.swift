@@ -4,6 +4,7 @@ import SwiftUI
 
 struct RecordingItem: Identifiable, Hashable {
     let url: URL
+    let mediaID: String
     let lineIndex: Int
     let date: Date
     let size: Int64
@@ -28,6 +29,7 @@ final class RecorderController: NSObject, ObservableObject {
     @Published var errorMessage: String?
     @Published var recordings: [RecordingItem] = []
 
+    private var activeMediaID: String?
     private var recorder: AVAudioRecorder?
     private var player: AVAudioPlayer?
     private var timer: Timer?
@@ -41,6 +43,17 @@ final class RecorderController: NSObject, ObservableObject {
 
     override init() {
         super.init()
+        refreshRecordings()
+    }
+
+    /// 切到某个视频：录音列表只显示这个视频的录音。
+    func bind(mediaID: String) {
+        let safe = Self.safeMediaID(mediaID)
+        guard activeMediaID != safe else { return }
+        if isRecording { finishRecording() }
+        stopPlayback()
+        activeMediaID = safe
+        lastRecordingURL = nil
         refreshRecordings()
     }
 
@@ -58,8 +71,20 @@ final class RecorderController: NSObject, ObservableObject {
         }
 
         do {
+            let safe = Self.safeMediaID(mediaID)
+            activeMediaID = safe
             try activateRecordingSession()
             let url = try makeRecordingURL(mediaID: mediaID, lineIndex: lineIndex)
+            // 同视频、同一句只保留一条录音：先删掉旧录音再录，默认覆盖。
+            let dir = url.deletingLastPathComponent()
+            if let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                for file in files where file.pathExtension.lowercased() == "m4a" {
+                    let parsed = Self.parseMediaAndLine(file)
+                    if parsed.mediaID == safe, parsed.line == lineIndex {
+                        try? FileManager.default.removeItem(at: file)
+                    }
+                }
+            }
             let settings: [String: Any] = [
                 AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
                 AVSampleRateKey: 44100,
@@ -126,8 +151,12 @@ final class RecorderController: NSObject, ObservableObject {
         refreshRecordings()
     }
 
+    /// 只加载当前视频绑定的录音；切到别的视频不会看到上一集的录音。
     func refreshRecordings() {
-        guard let dir = recordingsDirectory else { return }
+        guard let dir = recordingsDirectory, let activeMediaID else {
+            recordings = []
+            return
+        }
         let files = (try? FileManager.default.contentsOfDirectory(
             at: dir,
             includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
@@ -135,18 +164,37 @@ final class RecorderController: NSObject, ObservableObject {
         )) ?? []
         recordings = files
             .filter { $0.pathExtension.lowercased() == "m4a" }
-            .map { url in
+            .compactMap { url -> RecordingItem? in
+                let parsed = Self.parseMediaAndLine(url)
+                guard parsed.mediaID == activeMediaID, parsed.line >= 0 else { return nil }
                 let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-                let name = url.deletingPathExtension().lastPathComponent
-                let line = name.components(separatedBy: "-L").last.flatMap { Int($0.components(separatedBy: "-").first ?? "") } ?? -1
                 return RecordingItem(
                     url: url,
-                    lineIndex: line,
+                    mediaID: parsed.mediaID,
+                    lineIndex: parsed.line,
                     date: values?.contentModificationDate ?? .distantPast,
                     size: Int64(values?.fileSize ?? 0)
                 )
             }
-            .sorted { $0.date > $1.date }
+            .sorted { $0.lineIndex < $1.lineIndex }
+    }
+
+    static func safeMediaID(_ mediaID: String) -> String {
+        let safe = mediaID
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .replacingOccurrences(of: " ", with: "_")
+        return String(safe.prefix(60))
+    }
+
+    static func parseMediaAndLine(_ url: URL) -> (mediaID: String, line: Int) {
+        let name = url.deletingPathExtension().lastPathComponent
+        let parts = name.components(separatedBy: "-L")
+        guard parts.count >= 2 else { return (name, -1) }
+        let media = parts.dropLast().joined(separator: "-L")
+        let rest = parts.last ?? ""
+        let line = Int(rest.components(separatedBy: "-").first ?? "") ?? -1
+        return (media, line)
     }
 
     func stopPlayback() {
@@ -239,13 +287,9 @@ final class RecorderController: NSObject, ObservableObject {
     private func makeRecordingURL(mediaID: String, lineIndex: Int) throws -> URL {
         guard let dir = recordingsDirectory else { throw NSError(domain: "Recorder", code: 1) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let safe = mediaID
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: ":", with: "_")
-            .replacingOccurrences(of: " ", with: "_")
-        let prefix = String(safe.prefix(60))
-        let stamp = Int(Date().timeIntervalSince1970)
-        return dir.appendingPathComponent("\(prefix)-L\(lineIndex)-\(stamp).m4a")
+        let safe = Self.safeMediaID(mediaID)
+        // 同视频同句用固定文件名：天然覆盖上一次录音，也便于后续导出时改成多 take。
+        return dir.appendingPathComponent("\(safe)-L\(lineIndex).m4a")
     }
 }
 
@@ -271,7 +315,6 @@ extension RecorderController: AVAudioPlayerDelegate {
 struct RecordingBar: View {
     @ObservedObject var recorder: RecorderController
     let onStart: () -> Void
-    @State private var showRecordings = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -296,13 +339,6 @@ struct RecordingBar: View {
                     Label(recorder.isPlayingRecording ? "停止回放" : "回放录音", systemImage: recorder.isPlayingRecording ? "stop.circle" : "play.circle")
                 }
             }
-            if !recorder.recordings.isEmpty {
-                Button {
-                    showRecordings = true
-                } label: {
-                    Label("录音列表 \(recorder.recordings.count)", systemImage: "list.bullet")
-                }
-            }
             if let error = recorder.errorMessage {
                 Text(error)
                     .font(.caption2)
@@ -316,60 +352,5 @@ struct RecordingBar: View {
         .background(.black.opacity(0.68), in: Capsule())
         .foregroundStyle(.white)
         .help("点按录音/停止；也可按住 Q 录音、松开停止；说话后停顿 1.5 秒自动停止")
-        .sheet(isPresented: $showRecordings) {
-            RecordingListView(recorder: recorder)
-        }
-    }
-}
-
-struct RecordingListView: View {
-    @ObservedObject var recorder: RecorderController
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            List {
-                ForEach(recorder.recordings) { item in
-                    HStack(spacing: 12) {
-                        Button {
-                            recorder.play(url: item.url)
-                        } label: {
-                            Image(systemName: recorder.isPlayingRecording && recorder.lastRecordingURL == item.url ? "stop.circle.fill" : "play.circle.fill")
-                                .font(.title2)
-                        }
-                        .buttonStyle(.plain)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(item.title).font(.subheadline)
-                            Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(role: .destructive) {
-                            recorder.delete(item)
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .onDelete { offsets in
-                    for index in offsets { recorder.delete(recorder.recordings[index]) }
-                }
-            }
-            .navigationTitle("录音")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
-                }
-            }
-            .overlay {
-                if recorder.recordings.isEmpty {
-                    ContentUnavailableView("还没有录音", systemImage: "mic.slash", description: Text("在播放页点「录音」开始跟读。"))
-                }
-            }
-            .task { recorder.refreshRecordings() }
-        }
     }
 }

@@ -512,6 +512,10 @@ struct PlayerScreen: View {
     @State private var showTranscript = true
     @StateObject private var recorder = RecorderController()
     @State private var recordKeyHeld = false
+
+    private var recordingsByLine: [Int: RecordingItem] {
+        Dictionary(uniqueKeysWithValues: recorder.recordings.map { ($0.lineIndex, $0) })
+    }
     @State private var showVocabulary = false
 
     init(item: PlaybackItem, client: SMBClient?, settings: SettingsStore) {
@@ -531,10 +535,24 @@ struct PlayerScreen: View {
                         currentIndex: model.currentIndex,
                         showEnglish: model.showEnglish,
                         showChinese: model.showChinese,
-                        onSeek: { model.seek(to: $0) },
+                        onSeek: { line in
+                            recorder.stopPlayback()
+                            model.seek(to: line)
+                        },
                         onPrevious: { model.jump(by: -1) },
                         onNext: { model.jump(by: 1) },
-                        onClose: { showTranscript = false }
+                        onClose: { showTranscript = false },
+                        recordings: recordingsByLine,
+                        playingRecordingURL: recorder.lastRecordingURL,
+                        isPlayingRecording: recorder.isPlayingRecording,
+                        onPlayRecording: { rec in
+                            if recorder.isPlayingRecording && recorder.lastRecordingURL == rec.url {
+                                recorder.stopPlayback()
+                            } else {
+                                recorder.play(url: rec.url)
+                            }
+                        },
+                        onDeleteRecording: { recorder.delete($0) }
                     )
                     .frame(width: 380)
                 }
@@ -586,6 +604,9 @@ struct PlayerScreen: View {
             if ProcessInfo.processInfo.environment["SMR_AUTOTRANSLATE"] == "1" {
                 startAppleTranslation()
             }
+        }
+        .onAppear {
+            recorder.bind(mediaID: model.item.videoPath)
         }
         .onDisappear {
             model.stop()
