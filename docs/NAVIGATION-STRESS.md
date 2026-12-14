@@ -52,7 +52,7 @@ next 测试中采样到多次自动暂停（`awaiting=true`），说明句尾暂
 | Bluey S1E01（NAS 复制） | MKV 内嵌提取 | 12/12 |
 | Bluey S1E02（NAS 复制） | MKV 内嵌提取 | 12/12 |
 | Bluey S1E03（NAS 复制） | MKV 内嵌提取 | 12/12 |
-| Bluey S3E01（4K） | MKV 内嵌提取 | 9/12；3 条 Seek 后 5s 时间不动，非“停到下一句” |
+| Bluey S3E01（4K） | MKV 内嵌提取 | 首次 9/12（3 条 Seek 后 5s 时间不动）；重测 12/12 |
 
 S1E01 修复前 4/12 漏停（含停在下一句），定位到两个叠加原因：
 1. grace 窗口跳过短句句尾；
