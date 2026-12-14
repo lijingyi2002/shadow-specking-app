@@ -586,11 +586,10 @@ struct PlayerScreen: View {
 
     private func startRecording() {
         model.player.pause()
-        let line = model.currentLine
-        let duration = line.map { min(max($0.end - $0.start + 0.8, 3), 20) } ?? 10
         let mediaID = model.item.videoPath
         let index = model.currentIndex
-        Task { await recorder.start(mediaID: mediaID, lineIndex: index, maxDuration: duration) }
+        // 手动停止为主；120s 只是安全上限，避免用户停顿被误判为录完。
+        Task { await recorder.start(mediaID: mediaID, lineIndex: index, maxDuration: 120) }
     }
 
     private var header: some View {

@@ -2,6 +2,22 @@ import AVFoundation
 import Foundation
 import SwiftUI
 
+struct RecordingItem: Identifiable, Hashable {
+    let url: URL
+    let lineIndex: Int
+    let date: Date
+    let size: Int64
+
+    var id: URL { url }
+
+    var title: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd HH:mm"
+        let line = lineIndex >= 0 ? "第 \(lineIndex + 1) 句" : "片段"
+        return "\(line) · \(formatter.string(from: date))"
+    }
+}
+
 /// 跟读录音：录当前句到 App 沙盒，支持回放；与视频播放器解耦。
 @MainActor
 final class RecorderController: NSObject, ObservableObject {
@@ -10,13 +26,19 @@ final class RecorderController: NSObject, ObservableObject {
     @Published var lastRecordingURL: URL?
     @Published var isPlayingRecording = false
     @Published var errorMessage: String?
+    @Published var recordings: [RecordingItem] = []
 
     private var recorder: AVAudioRecorder?
     private var player: AVAudioPlayer?
     private var timer: Timer?
     private var startedAt: Date?
-    private var maxDuration: TimeInterval = 12
+    private var maxDuration: TimeInterval = 120
     private var autoStopTask: DispatchWorkItem?
+
+    override init() {
+        super.init()
+        refreshRecordings()
+    }
 
     /// 请求麦克风权限并开始录音。返回是否成功开始。
     @discardableResult
@@ -51,7 +73,7 @@ final class RecorderController: NSObject, ObservableObject {
             elapsed = 0
             isRecording = true
             lastRecordingURL = url
-            self.maxDuration = min(max(maxDuration, 3), 20)
+            self.maxDuration = min(max(maxDuration, 5), 120)
             startTimer()
             return true
         } catch {
@@ -71,6 +93,11 @@ final class RecorderController: NSObject, ObservableObject {
             return
         }
         guard let url = lastRecordingURL else { return }
+        play(url: url)
+    }
+
+    func play(url: URL) {
+        if isPlayingRecording { stopPlayback() }
         do {
             try activatePlaybackSession()
             let p = try AVAudioPlayer(contentsOf: url)
@@ -79,10 +106,40 @@ final class RecorderController: NSObject, ObservableObject {
             p.play()
             player = p
             isPlayingRecording = true
+            lastRecordingURL = url
             errorMessage = nil
         } catch {
             errorMessage = "回放失败：\(error.localizedDescription)"
         }
+    }
+
+    func delete(_ item: RecordingItem) {
+        if lastRecordingURL == item.url { stopPlayback() }
+        try? FileManager.default.removeItem(at: item.url)
+        refreshRecordings()
+    }
+
+    func refreshRecordings() {
+        guard let dir = recordingsDirectory else { return }
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
+            options: .skipsHiddenFiles
+        )) ?? []
+        recordings = files
+            .filter { $0.pathExtension.lowercased() == "m4a" }
+            .map { url in
+                let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+                let name = url.deletingPathExtension().lastPathComponent
+                let line = name.components(separatedBy: "-L").last.flatMap { Int($0.components(separatedBy: "-").first ?? "") } ?? -1
+                return RecordingItem(
+                    url: url,
+                    lineIndex: line,
+                    date: values?.contentModificationDate ?? .distantPast,
+                    size: Int64(values?.fileSize ?? 0)
+                )
+            }
+            .sorted { $0.date > $1.date }
     }
 
     func stopPlayback() {
@@ -106,6 +163,7 @@ final class RecorderController: NSObject, ObservableObject {
         isRecording = false
         startedAt = nil
         activatePlaybackSession()
+        refreshRecordings()
     }
 
     private func startTimer() {
@@ -151,9 +209,13 @@ final class RecorderController: NSObject, ObservableObject {
         try? session.setActive(true)
     }
 
+    private var recordingsDirectory: URL? {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        return docs?.appendingPathComponent("Recordings", isDirectory: true)
+    }
+
     private func makeRecordingURL(mediaID: String, lineIndex: Int) throws -> URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let dir = docs.appendingPathComponent("Recordings", isDirectory: true)
+        guard let dir = recordingsDirectory else { throw NSError(domain: "Recorder", code: 1) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let safe = mediaID
             .replacingOccurrences(of: "/", with: "_")
@@ -187,6 +249,7 @@ extension RecorderController: AVAudioPlayerDelegate {
 struct RecordingBar: View {
     @ObservedObject var recorder: RecorderController
     let onStart: () -> Void
+    @State private var showRecordings = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -211,6 +274,13 @@ struct RecordingBar: View {
                     Label(recorder.isPlayingRecording ? "停止回放" : "回放录音", systemImage: recorder.isPlayingRecording ? "stop.circle" : "play.circle")
                 }
             }
+            if !recorder.recordings.isEmpty {
+                Button {
+                    showRecordings = true
+                } label: {
+                    Label("录音列表 \(recorder.recordings.count)", systemImage: "list.bullet")
+                }
+            }
             if let error = recorder.errorMessage {
                 Text(error)
                     .font(.caption2)
@@ -223,5 +293,60 @@ struct RecordingBar: View {
         .padding(.vertical, 8)
         .background(.black.opacity(0.68), in: Capsule())
         .foregroundStyle(.white)
+        .sheet(isPresented: $showRecordings) {
+            RecordingListView(recorder: recorder)
+        }
+    }
+}
+
+struct RecordingListView: View {
+    @ObservedObject var recorder: RecorderController
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(recorder.recordings) { item in
+                    HStack(spacing: 12) {
+                        Button {
+                            recorder.play(url: item.url)
+                        } label: {
+                            Image(systemName: recorder.isPlayingRecording && recorder.lastRecordingURL == item.url ? "stop.circle.fill" : "play.circle.fill")
+                                .font(.title2)
+                        }
+                        .buttonStyle(.plain)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.title).font(.subheadline)
+                            Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(role: .destructive) {
+                            recorder.delete(item)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .onDelete { offsets in
+                    for index in offsets { recorder.delete(recorder.recordings[index]) }
+                }
+            }
+            .navigationTitle("录音")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .overlay {
+                if recorder.recordings.isEmpty {
+                    ContentUnavailableView("还没有录音", systemImage: "mic.slash", description: Text("在播放页点「录音」开始跟读。"))
+                }
+            }
+            .task { recorder.refreshRecordings() }
+        }
     }
 }
