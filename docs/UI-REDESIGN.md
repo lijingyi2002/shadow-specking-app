@@ -148,6 +148,7 @@
 - 真实 NAS 播放/自动暂停：`docs/evidence/autoplay-nas-v090.png`
 - 真实 NAS MP4 播放：`docs/evidence/autoplay-mp4-nas-v090.png`
 - v0.9.1 圆角/浅色：`docs/evidence/home-v091.png`、`docs/evidence/player-light-v091b.png`、`docs/evidence/settings-light-v091.png`
+- 录音排查截图：`docs/evidence/recording-debug-after-user.png`（4 句各自独立图标）
 - 真实 NAS 下 `next` 压力测试 5 次 0 MISMATCH。
 
 

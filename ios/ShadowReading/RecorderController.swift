@@ -142,6 +142,8 @@ final class RecorderController: NSObject, ObservableObject {
 
     func play(url: URL) {
         if isPlayingRecording { stopPlayback() }
+        let line = Self.parseLineIndex(from: url) ?? Self.parseMediaAndLine(url).line
+        Diagnostics.log("record play line=\(line) file=\(url.lastPathComponent)")
         do {
             try activatePlaybackSession()
             let p = try AVAudioPlayer(contentsOf: url)
@@ -371,6 +373,7 @@ extension RecorderController: AVAudioPlayerDelegate {
 struct RecordingBar: View {
     @ObservedObject var recorder: RecorderController
     var targetLine: Int? = nil
+    var currentRecordingURL: URL? = nil
     let onStart: () -> Void
 
     var body: some View {
@@ -389,11 +392,19 @@ struct RecordingBar: View {
                 Text(targetLine.map { "第 \($0 + 1) 句 · \(String(format: "%.1fs", recorder.elapsed))" } ?? String(format: "%.1fs", recorder.elapsed))
                     .font(.caption.monospacedDigit())
             }
-            if recorder.lastRecordingURL != nil, !recorder.isRecording {
+            if let url = currentRecordingURL ?? recorder.lastRecordingURL, !recorder.isRecording {
+                let isPlayingThis = recorder.isPlayingRecording && recorder.lastRecordingURL == url
                 Button {
-                    recorder.togglePlayback()
+                    if isPlayingThis {
+                        recorder.stopPlayback()
+                    } else {
+                        recorder.play(url: url)
+                    }
                 } label: {
-                    Label(recorder.isPlayingRecording ? "停止回放" : "回放录音", systemImage: recorder.isPlayingRecording ? "stop.circle" : "play.circle")
+                    Label(
+                        isPlayingThis ? "停止回放" : (currentRecordingURL != nil ? "回放本句" : "回放上次"),
+                        systemImage: isPlayingThis ? "stop.circle" : "play.circle"
+                    )
                 }
             }
             if let error = recorder.errorMessage {
@@ -408,6 +419,6 @@ struct RecordingBar: View {
         .padding(.vertical, 8)
         .background(.black.opacity(0.72), in: Capsule())
         .foregroundStyle(.white)
-        .help("点按录音/停止；也可按住 Q 录音、松开停止；说话后停顿 1.5 秒自动停止")
+        .help("点按录音/停止；也可按住 Q 录音、松开停止；说话后停顿 1.5 秒自动停止；台本每句可单独回放")
     }
 }

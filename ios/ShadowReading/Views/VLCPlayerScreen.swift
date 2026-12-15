@@ -88,22 +88,13 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         return lines[currentIndex]
     }
 
-    /// 录音目标句：优先当前句；若刚 Seek/拖进度条、currentIndex 还是旧句，则按当前时间重新定位。
+    /// 录音目标句：严格以当前高亮句为准（Seek/点句/自动暂停都会同步 currentIndex）。
+    /// 只有 currentIndex 无效时才按时间兜底，避免用滞后的 currentTime 把目标算回旧句。
     func recordingLineIndex() -> Int {
-        guard !lines.isEmpty else { return max(0, currentIndex) }
-        if pendingNavigationIndex != nil { return max(0, currentIndex) }
-        let t = rawTime() - subtitleOffset
-        if currentIndex >= 0, currentIndex < lines.count {
-            let line = lines[currentIndex]
-            if t >= line.start - 0.6, t <= line.end + 0.6 { return currentIndex }
-        }
-        if let idx = lines.lastIndex(where: { $0.start <= t + 0.06 }) {
-            if currentIndex >= 0, currentIndex < lines.count, idx == currentIndex + 1, t < lines[idx].start - 0.02 {
-                return currentIndex
-            }
-            return idx
-        }
-        return max(0, currentIndex)
+        guard !lines.isEmpty else { return 0 }
+        if currentIndex >= 0, currentIndex < lines.count { return currentIndex }
+        let t = currentTime - subtitleOffset
+        return lines.lastIndex(where: { $0.start <= t + 0.06 }) ?? 0
     }
 
     func stop() {
@@ -1030,7 +1021,11 @@ struct VLCPlayerScreen: View {
                     .padding(.bottom, 96)
             }
 
-            RecordingBar(recorder: recorder, targetLine: recordingTargetLine) {
+            RecordingBar(
+                recorder: recorder,
+                targetLine: recordingTargetLine,
+                currentRecordingURL: model.currentIndex >= 0 ? recordingsByLine[model.currentIndex]?.url : nil
+            ) {
                 startRecording()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
