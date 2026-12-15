@@ -147,4 +147,17 @@
 - 节目页：`docs/evidence/show-v090b.png`
 - 真实 NAS 播放/自动暂停：`docs/evidence/autoplay-nas-v090.png`
 - 真实 NAS MP4 播放：`docs/evidence/autoplay-mp4-nas-v090.png`
+- v0.9.1 圆角/浅色：`docs/evidence/home-v091.png`、`docs/evidence/player-light-v091b.png`、`docs/evidence/settings-light-v091.png`
 - 真实 NAS 下 `next` 压力测试 5 次 0 MISMATCH。
+
+
+## v0.9.1 修复（2026-12-15）
+
+1. **卡片圆角**：`cardSurface` 增加 `clipShape`，修复首页「我的节目 / 最近练习」封面顶部直角。
+2. **统一浅色主题**：App 固定浅色（`RootView.preferredColorScheme(.light)`）；设置、家长、首页、节目页、播放页顶栏/台本统一浅色；视频画布保持黑色。播放页移除强制深色。
+3. **录音按句独立**：
+   - 存储改为 `Documents/Recordings/<视频ID>/line-<句号>.m4a`；每句一个文件，重录只覆盖同视频同一句。
+   - 旧版 `<视频ID>-L<句号>.m4a` 在播放该视频时自动迁移，不丢数据。
+   - 录音目标句按当前播放时间重新定位（修复拖动进度条/Seek 后 `currentIndex` 仍是旧句、导致覆盖别的句子）；录音条显示「第 N 句」。
+   - 增加 `record tap / record start / record finish / record overwrite` 诊断日志，便于排查串句。
+   - `RecordingStats` 兼容新旧结构与子目录。

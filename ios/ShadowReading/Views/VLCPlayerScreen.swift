@@ -88,6 +88,24 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         return lines[currentIndex]
     }
 
+    /// 录音目标句：优先当前句；若刚 Seek/拖进度条、currentIndex 还是旧句，则按当前时间重新定位。
+    func recordingLineIndex() -> Int {
+        guard !lines.isEmpty else { return max(0, currentIndex) }
+        if pendingNavigationIndex != nil { return max(0, currentIndex) }
+        let t = rawTime() - subtitleOffset
+        if currentIndex >= 0, currentIndex < lines.count {
+            let line = lines[currentIndex]
+            if t >= line.start - 0.6, t <= line.end + 0.6 { return currentIndex }
+        }
+        if let idx = lines.lastIndex(where: { $0.start <= t + 0.06 }) {
+            if currentIndex >= 0, currentIndex < lines.count, idx == currentIndex + 1, t < lines[idx].start - 0.02 {
+                return currentIndex
+            }
+            return idx
+        }
+        return max(0, currentIndex)
+    }
+
     func stop() {
         guard started else { return }
         pollTimer?.invalidate()
@@ -112,6 +130,10 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     func seek(to seconds: Double) {
+        let t = seconds - subtitleOffset
+        if let idx = lines.lastIndex(where: { $0.start <= t + 0.06 }) {
+            currentIndex = idx
+        }
         player.time = VLCTime(int: Int32(max(0, seconds) * 1000))
     }
 
@@ -778,6 +800,7 @@ struct VLCPlayerScreen: View {
     @State private var showTranscript = true
     @StateObject private var recorder = RecorderController()
     @State private var recordKeyHeld = false
+    @State private var recordingTargetLine: Int?
 
     private var recordingsByLine: [Int: RecordingItem] {
         Dictionary(
@@ -797,7 +820,7 @@ struct VLCPlayerScreen: View {
             HStack(spacing: 0) {
                 videoPane
                 if showTranscript, !model.lines.isEmpty {
-                    Divider().overlay(Color.white.opacity(0.08))
+                    Divider().overlay(Palette.border)
                     TranscriptPane(
                         lines: model.lines,
                         currentIndex: model.currentIndex,
@@ -827,7 +850,6 @@ struct VLCPlayerScreen: View {
             }
         }
         .background(Color.black.ignoresSafeArea())
-        .preferredColorScheme(.dark)
         .statusBarHidden()
         .background(
             KeyboardShortcuts(
@@ -884,7 +906,9 @@ struct VLCPlayerScreen: View {
         guard !recorder.isRecording else { return }
         model.player.pause()
         let mediaID = model.item.videoPath
-        let index = model.currentIndex
+        let index = model.recordingLineIndex()
+        recordingTargetLine = index
+        Diagnostics.log("record tap index=\(index) current=\(model.currentIndex) time=\(String(format: "%.2f", model.currentTime))")
         // 手动停止为主；说话后停顿 1.5s 自动停；120s 只是安全上限。
         Task {
             let started = await recorder.start(mediaID: mediaID, lineIndex: index, maxDuration: 120)
@@ -1006,7 +1030,7 @@ struct VLCPlayerScreen: View {
                     .padding(.bottom, 96)
             }
 
-            RecordingBar(recorder: recorder) {
+            RecordingBar(recorder: recorder, targetLine: recordingTargetLine) {
                 startRecording()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)

@@ -141,13 +141,34 @@ struct RecordingStats {
         var dailyCounts = Array(repeating: 0, count: 7)
         var total = 0
 
-        for file in files where file.pathExtension.lowercased() == "m4a" {
-            let parsed = RecorderController.parseMediaAndLine(file)
-            guard parsed.line >= 0 else { continue }
+        // 新结构：Recordings/<视频ID>/line-<句号>.m4a；兼容旧扁平文件。
+        var allFiles: [URL] = []
+        if let enumerator = FileManager.default.enumerator(
+            at: dir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            for case let file as URL in enumerator { allFiles.append(file) }
+        }
+        if allFiles.isEmpty { allFiles = files }
+
+        for file in allFiles where file.pathExtension.lowercased() == "m4a" {
+            let parent = file.deletingLastPathComponent()
+            let media: String
+            let line: Int
+            if parent.path != dir.path, let lineNumber = RecorderController.parseLineIndex(from: file) {
+                media = parent.lastPathComponent
+                line = lineNumber
+            } else {
+                let parsed = RecorderController.parseMediaAndLine(file)
+                media = parsed.mediaID
+                line = parsed.line
+            }
+            guard line >= 0 else { continue }
             let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             dates.append(date)
             total += 1
-            countsByMedia[parsed.mediaID, default: 0] += 1
+            countsByMedia[media, default: 0] += 1
             let day = calendar.startOfDay(for: date)
             if let index = days.firstIndex(of: day) {
                 dailyCounts[index] += 1

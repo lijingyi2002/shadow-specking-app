@@ -172,6 +172,7 @@ extension View {
     func cardSurface(cornerRadius: CGFloat = 20) -> some View {
         self
             .background(Palette.card, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .stroke(Palette.border, lineWidth: 1)

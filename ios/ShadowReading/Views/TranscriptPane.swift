@@ -22,18 +22,19 @@ struct TranscriptPane: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("逐句台本").font(.subheadline.bold())
+                    Text("逐句台本").font(.subheadline.bold()).foregroundStyle(Palette.ink)
                     Text("点句子跳转 · \(lines.count) 句 · 已录 \(recordings.count) 句")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.muted)
                 }
                 Spacer()
                 Button(action: onPrevious) { Image(systemName: "chevron.up") }
                 Button(action: onNext) { Image(systemName: "chevron.down") }
                 Button(action: onClose) { Image(systemName: "xmark") }
             }
+            .foregroundStyle(Palette.inkSoft)
             .padding(14)
-            Divider().overlay(Color.white.opacity(0.08))
+            Divider().overlay(Palette.border)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 4) {
@@ -45,7 +46,7 @@ struct TranscriptPane: View {
                                     HStack(alignment: .top, spacing: 10) {
                                         Text(formatTime(line.start))
                                             .font(.caption2.monospacedDigit())
-                                            .foregroundStyle(.secondary)
+                                            .foregroundStyle(Palette.muted)
                                             .frame(width: 40, alignment: .leading)
                                         VStack(alignment: .leading, spacing: 3) {
                                             if showEnglish {
@@ -56,7 +57,7 @@ struct TranscriptPane: View {
                                             if showChinese, let cn = line.cn, !cn.isEmpty {
                                                 Text(cn)
                                                     .font(.caption)
-                                                    .foregroundStyle(.secondary)
+                                                    .foregroundStyle(Palette.muted)
                                                     .multilineTextAlignment(.leading)
                                             }
                                         }
@@ -69,10 +70,10 @@ struct TranscriptPane: View {
                             }
                             .padding(10)
                             .background(
-                                index == currentIndex ? Color.orange.opacity(0.16) : Color.clear,
+                                index == currentIndex ? Palette.coralSoft : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 8)
                             )
-                            .foregroundStyle(index == currentIndex ? .white : .secondary)
+                            .foregroundStyle(index == currentIndex ? Palette.ink : Palette.inkSoft)
                             .contextMenu {
                                 if let recording = recordings[index] {
                                     Button("删除这句录音", role: .destructive) {
@@ -93,7 +94,7 @@ struct TranscriptPane: View {
                 }
             }
         }
-        .background(Color(white: 0.08))
+        .background(Palette.bg)
     }
 
     @ViewBuilder
@@ -119,7 +120,7 @@ struct TranscriptPane: View {
             }
         } else {
             Image(systemName: "mic")
-                .foregroundStyle(.secondary.opacity(0.35))
+                .foregroundStyle(Palette.muted.opacity(0.45))
                 .help("这句还没录音")
         }
     }

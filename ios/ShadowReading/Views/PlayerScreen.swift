@@ -89,6 +89,24 @@ final class PlayerViewModel: ObservableObject {
         return lines[currentIndex]
     }
 
+    /// 录音目标句：优先当前句；若用户刚拖了进度条、currentIndex 还是旧句，则按当前时间重新定位。
+    func recordingLineIndex() -> Int {
+        guard !lines.isEmpty else { return max(0, currentIndex) }
+        if pendingNavigationIndex != nil { return max(0, currentIndex) }
+        let t = currentTime - subtitleOffset
+        if currentIndex >= 0, currentIndex < lines.count {
+            let line = lines[currentIndex]
+            if t >= line.start - 0.6, t <= line.end + 0.6 { return currentIndex }
+        }
+        if let idx = lines.lastIndex(where: { $0.start <= t + 0.06 }) {
+            if currentIndex >= 0, currentIndex < lines.count, idx == currentIndex + 1, t < lines[idx].start - 0.02 {
+                return currentIndex
+            }
+            return idx
+        }
+        return max(0, currentIndex)
+    }
+
     func load() async {
         do {
             let data: Data
@@ -135,6 +153,12 @@ final class PlayerViewModel: ObservableObject {
     func seek(toTime time: Double) {
         awaitingReplay = false
         pendingNavigationIndex = nil
+        let t = time - subtitleOffset
+        if let idx = lines.lastIndex(where: { $0.start <= t + 0.06 }) {
+            currentIndex = idx
+        } else {
+            currentIndex = -1
+        }
         isSeeking = true
         player.seek(
             to: CMTime(seconds: max(0, time), preferredTimescale: 600),
@@ -512,6 +536,7 @@ struct PlayerScreen: View {
     @State private var showTranscript = true
     @StateObject private var recorder = RecorderController()
     @State private var recordKeyHeld = false
+    @State private var recordingTargetLine: Int?
 
     private var recordingsByLine: [Int: RecordingItem] {
         Dictionary(
@@ -532,7 +557,7 @@ struct PlayerScreen: View {
             HStack(spacing: 0) {
                 videoPane
                 if showTranscript {
-                    Divider().overlay(Color.white.opacity(0.08))
+                    Divider().overlay(Palette.border)
                     TranscriptPane(
                         lines: model.lines,
                         currentIndex: model.currentIndex,
@@ -562,7 +587,6 @@ struct PlayerScreen: View {
             }
         }
         .background(Color.black.ignoresSafeArea())
-        .preferredColorScheme(.dark)
         .statusBarHidden()
         .background(
             KeyboardShortcuts(
@@ -621,7 +645,9 @@ struct PlayerScreen: View {
         guard !recorder.isRecording else { return }
         model.player.pause()
         let mediaID = model.item.videoPath
-        let index = model.currentIndex
+        let index = model.recordingLineIndex()
+        recordingTargetLine = index
+        Diagnostics.log("record tap index=\(index) current=\(model.currentIndex) time=\(String(format: "%.2f", model.currentTime))")
         // 手动停止为主；说话后停顿 1.5s 自动停；120s 只是安全上限。
         Task {
             let started = await recorder.start(mediaID: mediaID, lineIndex: index, maxDuration: 120)
@@ -795,7 +821,10 @@ struct PlayerScreen: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial)
+        .background(Palette.bg)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Palette.border).frame(height: 1)
+        }
     }
 
     private var currentLineText: String {
@@ -848,7 +877,7 @@ struct PlayerScreen: View {
                     .background(.black.opacity(0.55), in: Circle())
             }
 
-            RecordingBar(recorder: recorder) {
+            RecordingBar(recorder: recorder, targetLine: recordingTargetLine) {
                 startRecording()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)

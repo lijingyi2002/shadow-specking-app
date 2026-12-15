@@ -30,6 +30,8 @@ final class RecorderController: NSObject, ObservableObject {
     @Published var recordings: [RecordingItem] = []
 
     private var activeMediaID: String?
+    private var currentRecordingLine = -1
+    private var currentRecordingMedia = ""
     private var recorder: AVAudioRecorder?
     private var player: AVAudioPlayer?
     private var timer: Timer?
@@ -73,14 +75,23 @@ final class RecorderController: NSObject, ObservableObject {
         do {
             let safe = Self.safeMediaID(mediaID)
             activeMediaID = safe
+            currentRecordingLine = lineIndex
+            currentRecordingMedia = safe
             try activateRecordingSession()
-            let url = try makeRecordingURL(mediaID: mediaID, lineIndex: lineIndex)
-            // 同视频、同一句只保留一条录音：先删掉旧录音再录，默认覆盖。
-            let dir = url.deletingLastPathComponent()
-            if let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-                for file in files where file.pathExtension.lowercased() == "m4a" {
+            let dir = try mediaDirectory(for: safe)
+            let url = dir.appendingPathComponent("line-\(lineIndex).m4a")
+            // 只覆盖“同视频、同一句”的旧录音；其他句子分别存 line-<index>.m4a。
+            if FileManager.default.fileExists(atPath: url.path) {
+                Diagnostics.log("record overwrite line=\(lineIndex) media=\(safe)")
+                try? FileManager.default.removeItem(at: url)
+            }
+            // 兼容旧版扁平命名 <media>-L<line>.m4a：只清理同一句，不碰其他句。
+            if let root = recordingsDirectory,
+               let legacy = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+                for file in legacy where file.pathExtension.lowercased() == "m4a" {
                     let parsed = Self.parseMediaAndLine(file)
                     if parsed.mediaID == safe, parsed.line == lineIndex {
+                        Diagnostics.log("record overwrite legacy line=\(lineIndex) media=\(safe)")
                         try? FileManager.default.removeItem(at: file)
                     }
                 }
@@ -106,6 +117,7 @@ final class RecorderController: NSObject, ObservableObject {
             isRecording = true
             lastRecordingURL = url
             self.maxDuration = min(max(maxDuration, 5), 120)
+            Diagnostics.log("record start line=\(lineIndex) media=\(safe)")
             startTimer()
             return true
         } catch {
@@ -152,11 +164,14 @@ final class RecorderController: NSObject, ObservableObject {
     }
 
     /// 只加载当前视频绑定的录音；切到别的视频不会看到上一集的录音。
+    /// 新存储：Recordings/<视频ID>/line-<句号>.m4a；旧版扁平文件会自动迁移。
     func refreshRecordings() {
-        guard let dir = recordingsDirectory, let activeMediaID else {
+        guard let root = recordingsDirectory, let activeMediaID else {
             recordings = []
             return
         }
+        let dir = root.appendingPathComponent(activeMediaID, isDirectory: true)
+        migrateLegacyRecordings(for: activeMediaID, into: dir)
         let files = (try? FileManager.default.contentsOfDirectory(
             at: dir,
             includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
@@ -165,24 +180,50 @@ final class RecorderController: NSObject, ObservableObject {
         recordings = files
             .filter { $0.pathExtension.lowercased() == "m4a" }
             .compactMap { url -> RecordingItem? in
-                let parsed = Self.parseMediaAndLine(url)
-                guard parsed.mediaID == activeMediaID, parsed.line >= 0 else { return nil }
+                guard let line = Self.parseLineIndex(from: url) else { return nil }
                 let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
                 return RecordingItem(
                     url: url,
-                    mediaID: parsed.mediaID,
-                    lineIndex: parsed.line,
+                    mediaID: activeMediaID,
+                    lineIndex: line,
                     date: values?.contentModificationDate ?? .distantPast,
                     size: Int64(values?.fileSize ?? 0)
                 )
             }
-            .sorted { $0.date > $1.date }
-            .reduce(into: [RecordingItem]()) { result, item in
-                if !result.contains(where: { $0.lineIndex == item.lineIndex }) {
-                    result.append(item)
-                }
-            }
             .sorted { $0.lineIndex < $1.lineIndex }
+    }
+
+    /// 旧版文件在 Recordings 根目录：<视频ID>-L<句号>.m4a，迁移到按视频隔离的目录。
+    private func migrateLegacyRecordings(for safe: String, into dir: URL) {
+        guard let root = recordingsDirectory else { return }
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: root,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: .skipsHiddenFiles
+        )) ?? []
+        for file in files where file.pathExtension.lowercased() == "m4a" {
+            let parsed = Self.parseMediaAndLine(file)
+            guard parsed.mediaID == safe, parsed.line >= 0 else { continue }
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let target = dir.appendingPathComponent("line-\(parsed.line).m4a")
+                let targetDate = (try? target.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let sourceDate = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                if FileManager.default.fileExists(atPath: target.path) {
+                    if sourceDate > targetDate {
+                        try? FileManager.default.removeItem(at: target)
+                        try FileManager.default.moveItem(at: file, to: target)
+                    } else {
+                        try? FileManager.default.removeItem(at: file)
+                    }
+                } else {
+                    try FileManager.default.moveItem(at: file, to: target)
+                }
+                Diagnostics.log("record migrate line=\(parsed.line) media=\(safe)")
+            } catch {
+                Diagnostics.log("record migrate failed line=\(parsed.line): \(error.localizedDescription)")
+            }
+        }
     }
 
     nonisolated static func safeMediaID(_ mediaID: String) -> String {
@@ -203,6 +244,13 @@ final class RecorderController: NSObject, ObservableObject {
         return (media, line)
     }
 
+    /// 新命名：line-<句号>.m4a。
+    nonisolated static func parseLineIndex(from url: URL) -> Int? {
+        let name = url.deletingPathExtension().lastPathComponent
+        guard name.hasPrefix("line-") else { return nil }
+        return Int(name.dropFirst("line-".count))
+    }
+
     func stopPlayback() {
         player?.stop()
         player = nil
@@ -215,6 +263,9 @@ final class RecorderController: NSObject, ObservableObject {
     }
 
     private func finishRecording() {
+        if isRecording {
+            Diagnostics.log("record finish line=\(currentRecordingLine) media=\(currentRecordingMedia)")
+        }
         autoStopTask?.cancel()
         autoStopTask = nil
         timer?.invalidate()
@@ -290,12 +341,11 @@ final class RecorderController: NSObject, ObservableObject {
         return docs?.appendingPathComponent("Recordings", isDirectory: true)
     }
 
-    private func makeRecordingURL(mediaID: String, lineIndex: Int) throws -> URL {
-        guard let dir = recordingsDirectory else { throw NSError(domain: "Recorder", code: 1) }
+    private func mediaDirectory(for safe: String) throws -> URL {
+        guard let root = recordingsDirectory else { throw NSError(domain: "Recorder", code: 1) }
+        let dir = root.appendingPathComponent(safe, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let safe = Self.safeMediaID(mediaID)
-        // 同视频同句用固定文件名：天然覆盖上一次录音，也便于后续导出时改成多 take。
-        return dir.appendingPathComponent("\(safe)-L\(lineIndex).m4a")
+        return dir
     }
 }
 
@@ -320,6 +370,7 @@ extension RecorderController: AVAudioPlayerDelegate {
 /// 播放页共用的录音条：暂停视频后录当前句，录完可回放。
 struct RecordingBar: View {
     @ObservedObject var recorder: RecorderController
+    var targetLine: Int? = nil
     let onStart: () -> Void
 
     var body: some View {
@@ -335,7 +386,7 @@ struct RecordingBar: View {
                     .foregroundStyle(recorder.isRecording ? Color.red : Color.white)
             }
             if recorder.isRecording {
-                Text(String(format: "%.1fs", recorder.elapsed))
+                Text(targetLine.map { "第 \($0 + 1) 句 · \(String(format: "%.1fs", recorder.elapsed))" } ?? String(format: "%.1fs", recorder.elapsed))
                     .font(.caption.monospacedDigit())
             }
             if recorder.lastRecordingURL != nil, !recorder.isRecording {
@@ -355,7 +406,7 @@ struct RecordingBar: View {
         .font(.caption)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.black.opacity(0.68), in: Capsule())
+        .background(.black.opacity(0.72), in: Capsule())
         .foregroundStyle(.white)
         .help("点按录音/停止；也可按住 Q 录音、松开停止；说话后停顿 1.5 秒自动停止")
     }

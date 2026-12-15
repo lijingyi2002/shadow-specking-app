@@ -145,6 +145,9 @@ struct HomeView: View {
                     navigationPath.append(show)
                 }
             }
+            if ProcessInfo.processInfo.environment["SMR_DEBUG_PARENT"] == "1", !showParent {
+                showParent = true
+            }
         } catch {
             Diagnostics.log("home load failed: \(error.localizedDescription)")
             loading = false
