@@ -28,6 +28,7 @@
 		4DE4A77B7DD1A4D777330868 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 46F5011BE4A12356B47C5F07 /* libsqlite3.tbd */; };
 		5953E7FD647FB40369D09F49 /* PlayerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCCC20BD9BE93C45701BBD98 /* PlayerScreen.swift */; };
 		6EE810D413AE7156B0BC7A37 /* ShowPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 816FF020C861360B99CB8372 /* ShowPage.swift */; };
+		7520D23E3FCD94519A3745B7 /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98C1229939507468A526922F /* NetworkMonitor.swift */; };
 		76576E24D01DB06E442815E3 /* BrandTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC734A6145ECD44223C78A0E /* BrandTheme.swift */; };
 		7A5E80002DC55AC42565E377 /* SRTParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2C8098CE7DDEB6BA86D333 /* SRTParser.swift */; };
 		7B57BE2DCB983BC8D169A5F9 /* SubtitleSegmenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ECAB7454BEA31036A19E5D1 /* SubtitleSegmenter.swift */; };
@@ -100,6 +101,7 @@
 		8D2C8098CE7DDEB6BA86D333 /* SRTParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SRTParser.swift; sourceTree = "<group>"; };
 		8ECAB7454BEA31036A19E5D1 /* SubtitleSegmenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleSegmenter.swift; sourceTree = "<group>"; };
 		9849D0DEFD5F05DC8DF514C0 /* ParentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParentView.swift; sourceTree = "<group>"; };
+		98C1229939507468A526922F /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
 		9BBC52F3CA5C5AE4F0BB47B8 /* VLCPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VLCPlayerView.swift; sourceTree = "<group>"; };
 		A153AAEAD9F984061F4E8412 /* ThumbnailStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailStore.swift; sourceTree = "<group>"; };
 		A6FF08BE8F963B1374E1EBAB /* DictionaryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryService.swift; sourceTree = "<group>"; };
@@ -186,6 +188,7 @@
 				BC734A6145ECD44223C78A0E /* BrandTheme.swift */,
 				F9AEC476137CD08E73146C7F /* HomeView.swift */,
 				0F90D1953C98C98E298BA757 /* NASLibrary.swift */,
+				98C1229939507468A526922F /* NetworkMonitor.swift */,
 				9849D0DEFD5F05DC8DF514C0 /* ParentView.swift */,
 				4FE166DA0937114DBCB59840 /* PlaybackLauncher.swift */,
 				816FF020C861360B99CB8372 /* ShowPage.swift */,
@@ -323,6 +326,7 @@
 				0882090CC31155079502197A /* LocalRangeServer.swift in Sources */,
 				C3D3571EFB848CD02F0D035E /* MKVSubtitleExtractor.swift in Sources */,
 				3E554011F4F3770B979C95DB /* NASLibrary.swift in Sources */,
+				7520D23E3FCD94519A3745B7 /* NetworkMonitor.swift in Sources */,
 				E2C704035731AC613CAF1AF4 /* OpenAITranslator.swift in Sources */,
 				D26247A7CD5AAFBCBC34A7B0 /* ParentView.swift in Sources */,
 				278B5BAD3670BA85A3A7FD7B /* PlaybackHistoryStore.swift in Sources */,
@@ -426,7 +430,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 28;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -439,7 +443,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.2;
+				MARKETING_VERSION = 0.9.3;
 				OTHER_LDFLAGS = "$(inherited) -ObjC -lc++ -lz -lbz2 -liconv -lxml2 -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework SystemConfiguration -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.lizhenbang.shadowreading;
 				PRODUCT_NAME = ShadowReading;
@@ -453,7 +457,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 27;
+				CURRENT_PROJECT_VERSION = 28;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -466,7 +470,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.2;
+				MARKETING_VERSION = 0.9.3;
 				OTHER_LDFLAGS = "$(inherited) -ObjC -lc++ -lz -lbz2 -liconv -lxml2 -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework SystemConfiguration -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.lizhenbang.shadowreading;
 				PRODUCT_NAME = ShadowReading;

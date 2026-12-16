@@ -33,6 +33,20 @@
   - S3E01（4K）：首次 12 条里 9 条通过，3 条是 VLC 4K Seek 卡住、5 秒内时间不走（不是停到下一句）；重新起播复测 12/12 通过，属于快速连续 Seek 下的偶发卡顿，单独观察。
   - next 20（从片头开始）：0 MISMATCH。
 
+## I-008：无 WLAN 时重新打开 App 闪退/卡死（v0.9.3 待验证）
+
+- 报告：2026-12-16 用户把 iPad 拿出 WLAN 范围后重新打开 App，直接闪退。
+- 设备证据：
+  - `diagnostics.log`：`08:38:53 app launch 0.9.2` → `08:41:25 home load failed: Operation timed out`，中间约 152 秒一直等 SMB 连接；
+  - `systemCrashLogs` 没有当天 ShadowReading 的崩溃 `.ips`，所以更像离线时长时间挂起/被系统结束，而不是普通异常崩溃。
+- v0.9.3 处理：
+  - 增加 `NWPathMonitor`：无网络时首页立即显示「现在没有网络」，不再等 SMB；可直接看本地视频；网络恢复自动重试；
+  - 首页加载增加 12 秒 watchdog：NAS 不可达时最多等 12 秒，显示「NAS 连接超时」；不阻塞 UI；
+  - 增加 `network status`、`home load start/ok/failed/watchdog`、`scene phase` 诊断日志；
+  - 离线状态截图：`docs/evidence/offline-state-v093.png`；不可达超时：`docs/evidence/offline-timeout-v093.png`。
+- 已验证：强制离线立即降级、不可达 12 秒显示超时、App 保持存活、正常 NAS 0.48 秒加载。
+- 待用户真实“拿出 WLAN 再打开”验证；若仍闪退，请提供时间点和新 diagnostics.log（含 scene phase / network status），并确认当时是否停留在播放页。
+
 ## I-007：录音串句/覆盖其他句（v0.9.2 待用户验收）
 
 - 现象：用户 2026-12-15 报告，录某一句后其他句子像被覆盖。

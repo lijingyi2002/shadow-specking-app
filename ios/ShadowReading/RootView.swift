@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @StateObject private var settings = SettingsStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -18,5 +19,8 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(.light)
+        .onChange(of: scenePhase) { _, phase in
+            Diagnostics.log("scene phase=\(phase)")
+        }
     }
 }

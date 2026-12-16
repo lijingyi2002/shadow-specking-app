@@ -6,11 +6,13 @@ struct HomeView: View {
 
     @StateObject private var launcher = PlaybackLauncher()
     @StateObject private var thumbnails = ThumbnailStore()
+    @StateObject private var network = NetworkMonitor()
     @AppStorage("home.displayName") private var displayName = "Eason"
 
     @State private var data: HomeData?
     @State private var loading = true
     @State private var loadError: String?
+    @State private var offline = false
     @State private var navigationPath = NavigationPath()
     @State private var showParent = false
     @State private var showLocal = false
@@ -64,6 +66,13 @@ struct HomeView: View {
                 )
             }
             .task { await load() }
+            .onChange(of: network.isConnected) { _, connected in
+                Diagnostics.log("home network changed connected=\(connected) offline=\(offline) data=\(data != nil)")
+                if connected, offline || (data == nil && !loading) {
+                    offline = false
+                    Task { await load() }
+                }
+            }
             .fullScreenCover(item: $launcher.selected, onDismiss: {
                 Task { await load(silent: true) }
             }) { item in
@@ -124,16 +133,44 @@ struct HomeView: View {
     // MARK: - 加载
 
     private func load(silent: Bool = false) async {
+        let forcedOffline = ProcessInfo.processInfo.environment["SMR_DEBUG_OFFLINE"] == "1"
+        if !network.hasPath {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+        }
+        if forcedOffline || !network.isConnected {
+            offline = true
+            loading = false
+            loadError = nil
+            Diagnostics.log("home load skipped: offline forced=\(forcedOffline) hasPath=\(network.hasPath)")
+            return
+        }
+        offline = false
         if !silent {
             if data == nil { loading = true }
         }
         loadError = nil
+        let started = Date()
+        Diagnostics.log("home load start")
+        let watchdog = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            guard !Task.isCancelled else { return }
+            if loading, data == nil {
+                loading = false
+                loadError = "NAS 连接超时。检查一下 Wi-Fi，或者稍后再试。"
+                Diagnostics.log("home load watchdog timeout")
+            }
+        }
+        defer { watchdog.cancel() }
         do {
             let client = try await launcher.ensureClient(settings: settings)
             thumbnails.bind(client: client)
             let loaded = try await NASLibrary.loadHome(client: client, settings: settings)
+            watchdog.cancel()
             data = loaded
             loading = false
+            offline = false
+            loadError = nil
+            Diagnostics.log("home load ok duration=\(String(format: "%.2f", Date().timeIntervalSince(started)))")
             if !autoOpened {
                 autoOpened = true
                 await autoOpenIfRequested(loaded)
@@ -149,9 +186,15 @@ struct HomeView: View {
                 showParent = true
             }
         } catch {
-            Diagnostics.log("home load failed: \(error.localizedDescription)")
+            watchdog.cancel()
+            Diagnostics.log("home load failed duration=\(String(format: "%.2f", Date().timeIntervalSince(started))) error=\(error.localizedDescription)")
             loading = false
-            loadError = "暂时找不到内容。检查一下 Wi-Fi，或者请家长看看 NAS 设置。"
+            offline = !network.isConnected
+            if offline {
+                loadError = nil
+            } else {
+                loadError = "暂时找不到内容。检查一下 Wi-Fi，或者请家长看看 NAS 设置。"
+            }
         }
     }
 
@@ -184,6 +227,8 @@ struct HomeView: View {
             } else {
                 loadedContent(data, wide: wide)
             }
+        } else if offline {
+            offlineState
         } else if loading {
             loadingState
         } else {
@@ -743,6 +788,65 @@ struct HomeView: View {
             }
             .padding(.top, 14)
             .redacted(reason: .placeholder)
+            Spacer(minLength: 40)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var offlineState: some View {
+        VStack(spacing: 16) {
+            Spacer(minLength: 40)
+            BrandMark(size: 58)
+            Image(systemName: "wifi.slash")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(Palette.coral)
+            Text("现在没有网络")
+                .font(.system(size: 24, weight: .heavy, design: .rounded))
+                .foregroundStyle(Palette.ink)
+            Text("连上 Wi-Fi 后就能继续看 NAS 上的节目；也可以先看本地视频。网络恢复后会自动重试。")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Palette.muted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 460)
+            HStack(spacing: 10) {
+                Button {
+                    showLocal = true
+                } label: {
+                    Label("看本地视频", systemImage: "play.rectangle.on.rectangle")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18)
+                        .frame(height: 42)
+                        .background(Palette.coral, in: Capsule())
+                }
+                .buttonStyle(PressableCardStyle())
+
+                Button {
+                    Task { await load() }
+                } label: {
+                    Label("再试一次", systemImage: "arrow.clockwise")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Palette.inkSoft)
+                        .padding(.horizontal, 18)
+                        .frame(height: 42)
+                        .background(Color.white.opacity(0.8), in: Capsule())
+                        .overlay(Capsule().stroke(Palette.border, lineWidth: 1))
+                }
+                .buttonStyle(PressableCardStyle())
+
+                Button {
+                    showParent = true
+                } label: {
+                    Label("家长设置", systemImage: "shield")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Palette.inkSoft)
+                        .padding(.horizontal, 18)
+                        .frame(height: 42)
+                        .background(Color.white.opacity(0.8), in: Capsule())
+                        .overlay(Capsule().stroke(Palette.border, lineWidth: 1))
+                }
+                .buttonStyle(PressableCardStyle())
+            }
             Spacer(minLength: 40)
         }
         .frame(maxWidth: .infinity)
