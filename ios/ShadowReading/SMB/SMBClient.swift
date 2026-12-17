@@ -61,6 +61,7 @@ final class SMBClient: @unchecked Sendable {
         manager.timeout = 20
         self.manager = manager
         self.share = share
+        SMBClientKeeper.shared.retain(self)
     }
 
     func connect() async throws {

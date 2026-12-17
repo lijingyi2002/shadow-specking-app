@@ -38,6 +38,7 @@
 		A2DFD760282242226FA19DD4 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5172AB40013442511AEDD54 /* SettingsStore.swift */; };
 		AD9739007B9F6A5870344865 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12EF23D5BD732F35CD2FC89E /* KeychainStore.swift */; };
 		AE8DCDED941512BE4285816C /* LocalMediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4BCA76FD10CDF862536B1E /* LocalMediaView.swift */; };
+		B44F107AF245B298EA204487 /* SMBClientKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B74113477B39D8E901D0795C /* SMBClientKeeper.swift */; };
 		B57BE12EE01C2A54E758D77E /* TranscriptPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 769DA9E13D16227BA9786D67 /* TranscriptPane.swift */; };
 		BBB1C1AEC5B96551EC4CA42A /* HardsubMaskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652C3260C5AF5EB449079CC /* HardsubMaskView.swift */; };
 		BD5D0D2C2C4D868354D10ADF /* VocabularySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE9D223A216D45C5DE6B8F20 /* VocabularySheet.swift */; };
@@ -108,6 +109,7 @@
 		A8DC251869E188566AFC660F /* ShadowReading.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ShadowReading.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		ACF580F9266357284CD7B78F /* VLCProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VLCProbe.swift; sourceTree = "<group>"; };
 		B5172AB40013442511AEDD54 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
+		B74113477B39D8E901D0795C /* SMBClientKeeper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBClientKeeper.swift; sourceTree = "<group>"; };
 		BC734A6145ECD44223C78A0E /* BrandTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandTheme.swift; sourceTree = "<group>"; };
 		D03982C46307A2CBAD620CAA /* OpenAITranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAITranslator.swift; sourceTree = "<group>"; };
 		D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MKVSubtitleExtractor.swift; sourceTree = "<group>"; };
@@ -178,6 +180,7 @@
 			isa = PBXGroup;
 			children = (
 				56BEC93671B5A3BAAB875B17 /* SMBClient.swift */,
+				B74113477B39D8E901D0795C /* SMBClientKeeper.swift */,
 			);
 			path = SMB;
 			sourceTree = "<group>";
@@ -336,6 +339,7 @@
 				39213C5B40CB2759F8D7B6C1 /* RecorderController.swift in Sources */,
 				EA3FBC9CCFB5CBCEB09005A9 /* RootView.swift in Sources */,
 				91B4E22A746DAE6605125673 /* SMBClient.swift in Sources */,
+				B44F107AF245B298EA204487 /* SMBClientKeeper.swift in Sources */,
 				7A5E80002DC55AC42565E377 /* SRTParser.swift in Sources */,
 				A2DFD760282242226FA19DD4 /* SettingsStore.swift in Sources */,
 				3DD2F246CFF802D03E080595 /* SettingsView.swift in Sources */,
@@ -430,7 +434,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 28;
+				CURRENT_PROJECT_VERSION = 29;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -443,7 +447,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.3;
+				MARKETING_VERSION = 0.9.4;
 				OTHER_LDFLAGS = "$(inherited) -ObjC -lc++ -lz -lbz2 -liconv -lxml2 -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework SystemConfiguration -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.lizhenbang.shadowreading;
 				PRODUCT_NAME = ShadowReading;
@@ -457,7 +461,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 28;
+				CURRENT_PROJECT_VERSION = 29;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -470,7 +474,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.3;
+				MARKETING_VERSION = 0.9.4;
 				OTHER_LDFLAGS = "$(inherited) -ObjC -lc++ -lz -lbz2 -liconv -lxml2 -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework SystemConfiguration -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.lizhenbang.shadowreading;
 				PRODUCT_NAME = ShadowReading;
