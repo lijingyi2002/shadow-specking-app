@@ -58,7 +58,7 @@
 - 本地视频导入（mp4/mov + 同名 srt）；本地视频/录音/收藏均保存在 App 沙盒；
 - 家长入口：称呼、本地视频、词汇工坊、原始文件浏览、SMB/AI/快捷键、版本信息；
 - 统一浅色主题：首页、节目页、设置、家长、播放页顶栏/台本；视频画布保持黑色；
-- App 图标：珊瑚橙底 + 小影播放/影子标记（Assets.xcassets/AppIcon；已真机桌面确认，截图 `docs/evidence/home-screen-icon-v095b.png`）。
+- App 图标：珊瑚橙底 + 小影播放/影子标记（Assets.xcassets/AppIcon；已真机桌面确认，截图 `docs/evidence/home-screen-icon-v095c.png`）。
 
 ### 稳定性 / 异常处理
 - `NWPathMonitor`：LAN 不可用（无 WiFi/有线，仅蜂窝也算离线）时立即显示「现在没有网络」，不尝试 SMB；可看本地视频；网络恢复自动重试；

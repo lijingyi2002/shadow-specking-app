@@ -25,32 +25,33 @@ ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 800, y: 110), startRadius: 
 ctx.setFillColor(rgb(0xFFFFFF, 0.08))
 ctx.fillEllipse(in: CGRect(x: 102, y: 102, width: 820, height: 820))
 
-// 小影标记：奶油圆 + 右下影子。按整体包围盒居中：
-// 圆中心 (462,472)，影子中心 (567,557)；合起来 bbox 252..777 / 262..767，中心约 (514,514)。
-let coreCenter = CGPoint(x: 462, y: 472)
+// 小影标记：奶油圆 + 右下影子（放大版）。整体包围盒居中：
+// 圆中心 (457,467)，影子中心 (567,557)，半径 280；
+// bbox x 177..847 / y 187..837，中心正好 (512,512)。
+let coreCenter = CGPoint(x: 457, y: 467)
 let shadowCenter = CGPoint(x: 567, y: 557)
-let radius: CGFloat = 210
+let radius: CGFloat = 280
 
-ctx.setFillColor(rgb(0x2B2D42, 0.29))
+ctx.setFillColor(rgb(0x2B2D42, 0.30))
 ctx.fillEllipse(in: CGRect(x: shadowCenter.x - radius, y: shadowCenter.y - radius, width: radius*2, height: radius*2))
 
 ctx.saveGState()
-ctx.setShadow(offset: CGSize(width: 0, height: 26), blur: 54, color: rgb(0x782E18, 0.20))
+ctx.setShadow(offset: CGSize(width: 0, height: 28), blur: 60, color: rgb(0x782E18, 0.20))
 ctx.setFillColor(rgb(0xFFF8EE))
 ctx.fillEllipse(in: CGRect(x: coreCenter.x - radius, y: coreCenter.y - radius, width: radius*2, height: radius*2))
 ctx.restoreGState()
 
-// 播放三角：在奶油圆内视觉居中
+// 播放三角：垂直以圆心对称；质心略偏右 6px 做视觉居中（不再让包围盒偏右）。
 ctx.setFillColor(rgb(0x2B2D42))
 ctx.beginPath()
-ctx.move(to: CGPoint(x: 424, y: 371))
-ctx.addLine(to: CGPoint(x: 424, y: 575))
-ctx.addLine(to: CGPoint(x: 596, y: 473))
+ctx.move(to: CGPoint(x: 393, y: 332))
+ctx.addLine(to: CGPoint(x: 393, y: 602))
+ctx.addLine(to: CGPoint(x: 603, y: 467))
 ctx.closePath()
 ctx.fillPath()
 
 // 点缀
-for (x, y, r, a) in [(824.0, 252.0, 12.0, 0.92), (196.0, 724.0, 7.0, 0.85), (838.0, 786.0, 5.5, 0.6)] {
+for (x, y, r, a) in [(846.0, 238.0, 12.0, 0.92), (178.0, 742.0, 7.0, 0.85), (846.0, 812.0, 5.5, 0.6)] {
     ctx.setFillColor(rgb(0xFFE0A6, CGFloat(a)))
     ctx.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r*2, height: r*2))
 }
