@@ -5,7 +5,7 @@
 当前版本：**v0.9.5**（本地/待验收版本以仓库 tag 为准）
 
 ![首页](docs/evidence/home-favorites-v095b.png)
-![节目页](docs/evidence/show-v090b.png)
+![收藏句子](docs/evidence/favorites-list-v095b.png)
 ![播放页](docs/evidence/player-light-v091b.png)
 ![离线页](docs/evidence/offline-state-v093.png)
 

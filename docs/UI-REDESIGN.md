@@ -172,4 +172,4 @@
   - 点击收藏 → `PlaybackLauncher.open(favorite:)` 带 `initialSeekTime` 打开视频并跳过历史续播；MP4/VLC 均做 pending 边界保护；收藏首次播完目标句后回到句首暂停（避免连续两句收藏都停在同一个句尾/句首位置）；
   - 存储 `Documents/favorites.json`。
 - **README** 重写，覆盖首页/节目页、收藏、录音、离线/看门狗修复、构建/测试/已知问题/数据位置。
-- 真机验证截图：`docs/evidence/home-favorites-v095.png`、`favorites-list-v095.png`、`favorite-jump-v095e.png`、`favorite-jump-vlc-v095b.png`、`home-screen-icon-v095.png`。
+- 真机验证截图：`docs/evidence/home-favorites-v095b.png`（首页不展开收藏列表）、`favorites-list-v095b.png`（收藏列表带剧集图）、`fav-consecutive-51-v095c.png` / `fav-consecutive-52-v095f.png`（连续两句各自停回句首）、`fav-vlc-rewind-v095f.png`（MKV 回句首 7.5s）、`home-screen-icon-v095b.png`（居中图标）。
