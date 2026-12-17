@@ -7,6 +7,7 @@ struct HomeView: View {
     @StateObject private var launcher = PlaybackLauncher()
     @StateObject private var thumbnails = ThumbnailStore()
     @StateObject private var network = NetworkMonitor()
+    @ObservedObject private var favorites = FavoriteSentenceStore.shared
     @AppStorage("home.displayName") private var displayName = "Eason"
 
     @State private var data: HomeData?
@@ -18,9 +19,11 @@ struct HomeView: View {
     @State private var showLocal = false
     @State private var showSearch = false
     @State private var showRawBrowser = false
+    @State private var showFavorites = false
     @State private var showAllRecent = false
     @State private var autoOpened = false
     @State private var autoShown = false
+    @State private var autoFavoriteOpened = false
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
@@ -103,6 +106,11 @@ struct HomeView: View {
                         }
                 }
             }
+            .sheet(isPresented: $showFavorites, onDismiss: {
+                Task { await load(silent: true) }
+            }) {
+                FavoritesView(settings: settings)
+            }
             .sheet(isPresented: $showSearch) {
                 HomeSearchView(
                     shows: data?.allShows ?? [],
@@ -184,6 +192,14 @@ struct HomeView: View {
             }
             if ProcessInfo.processInfo.environment["SMR_DEBUG_PARENT"] == "1", !showParent {
                 showParent = true
+            }
+            if ProcessInfo.processInfo.environment["SMR_DEBUG_FAVORITES"] == "1", !showFavorites {
+                showFavorites = true
+            }
+            if ProcessInfo.processInfo.environment["SMR_AUTOOPEN_FAVORITE"] == "1", !autoFavoriteOpened, let first = favorites.items.first {
+                autoFavoriteOpened = true
+                Diagnostics.log("auto open favorite id=\(first.id) start=\(String(format: "%.2f", first.start))")
+                await launcher.open(first, settings: settings)
             }
         } catch {
             watchdog.cancel()
@@ -273,6 +289,13 @@ struct HomeView: View {
                 .id("shows")
 
             showGrid(data, wide: wide)
+
+            if !favorites.items.isEmpty {
+                SectionHeader(title: "收藏句子", actionTitle: "查看全部", action: { showFavorites = true })
+                    .padding(.top, 20)
+                    .padding(.bottom, 10)
+                favoriteGrid(Array(favorites.items.prefix(4)), wide: wide)
+            }
 
             if !data.recents.isEmpty {
                 SectionHeader(
@@ -596,7 +619,7 @@ struct HomeView: View {
             .buttonStyle(PressableCardStyle())
 
             Button {
-                showRawBrowser = true
+                showFavorites = true
             } label: {
                 favoriteCard(data)
             }
@@ -662,24 +685,75 @@ struct HomeView: View {
 
     private func favoriteCard(_ data: HomeData) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            FallbackCover(seed: "favorite", symbol: "bookmark.fill", showsSymbol: true)
+            FallbackCover(seed: "favorite", symbol: "star.fill", showsSymbol: true)
                 .frame(height: 88)
                 .frame(maxWidth: .infinity)
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("收藏")
+                    Text("收藏句子")
                         .font(.system(size: 14, weight: .heavy, design: .rounded))
                         .foregroundStyle(Palette.ink)
-                    Text("\(data.favoriteCount) 个收藏")
+                    Text("\(favorites.items.count) 句")
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(Palette.muted)
                 }
                 Spacer(minLength: 4)
-                InfoBadge(text: "已收藏", color: Color(hex: 0x6B6472), background: Color(hex: 0xF7F0E6))
+                InfoBadge(text: favorites.items.isEmpty ? "去星标" : "已收藏", color: Color(hex: 0x6B6472), background: Color(hex: 0xF7F0E6))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
         }
+        .cardSurface(cornerRadius: 18)
+    }
+
+    private func favoriteGrid(_ items: [FavoriteSentence], wide: Bool) -> some View {
+        let columns = [GridItem(.adaptive(minimum: wide ? 250 : 200), spacing: 14)]
+        return LazyVGrid(columns: columns, spacing: 14) {
+            ForEach(items) { favorite in
+                Button {
+                    Task { await launcher.open(favorite, settings: settings) }
+                } label: {
+                    favoriteSentenceCard(favorite)
+                }
+                .buttonStyle(PressableCardStyle())
+            }
+        }
+    }
+
+    private func favoriteSentenceCard(_ favorite: FavoriteSentence) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 9) {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.amber)
+                    .padding(.top, 2)
+                Text(favorite.en)
+                    .font(.system(size: 14, weight: .medium, design: .serif))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            if let cn = favorite.cn, !cn.isEmpty {
+                Text(cn)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                Text(favorite.meta)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Palette.muted)
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Palette.coral)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
         .cardSurface(cornerRadius: 18)
     }
 

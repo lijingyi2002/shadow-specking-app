@@ -1,94 +1,166 @@
-# 小影跟读 · K2 iPad App（Phase 1）
+# 小影跟读 · K2 iPad App
 
-> 从 `shadow-reading`（Web/PWA 原型）迁移到 **KMP 共享核心 + iPad SwiftUI 原生 App** 的第一阶段。
-> Phase 1 已从架构验证走到可用跟读：**iPad 直连 SMB → 本地 Range → 自绘播放器 → 自动暂停/空格重播 → Apple 本地翻译 → KMP 词汇卡**。
+> 面向青少年的英语影子跟读 App：iPad 原生 SwiftUI + KMP 共享核心；直连 NAS（SMB）或本地视频，支持 MKV/HEVC/Opus、自动暂停、双语字幕、录音跟读、句子收藏与词汇学习。
 
-![Phase 1 真机截图](docs/evidence/phase1-final.jpg)
+当前版本：**v0.9.5**（本地/待验收版本以仓库 tag 为准）
 
-## 已跑通（Phase 1）
+![首页](docs/evidence/home-favorites-v095.png)
+![节目页](docs/evidence/show-v090b.png)
+![播放页](docs/evidence/player-light-v091b.png)
+![离线页](docs/evidence/offline-state-v093.png)
 
-- iPad Pro 2021（iPadOS 27.0.1）真机安装、启动；
-- 直连本机临时 SMB2：登录、列目录、读 MP4；
-- App 内 localhost HTTP Range 服务把 SMB 文件喂给 AVPlayer，视频可播放、可拖动；
-- KMP（Kotlin 2.5.0）共享 `SRTParser` 编译成 iOS 静态 framework，SwiftUI 实际调用；
-- 双语 SRT 解析、当前句高亮、逐句台本、点句跳转、单句循环；
-- 自动暂停 + 空格/按钮重播、一键关字幕、可拖动/缩放/调透明度的硬字幕挡条；
-- 自定义快捷键（默认对齐 DashPlayer：e 英文、c 中文、u 自动暂停；空格播放/暂停）；
-- Apple 本地字幕翻译（缓存）+ 可选 OpenAI 兼容 AI 翻译；
-- KMP 词汇抽取 + 播放页词汇列表 + 单词 Apple 本地中文释义；
-- SQLite 跨视频词汇工坊（按播放顺序聚合）、英文释义/词性、简单复习流程；
-- 播放历史/断点续播、倍速（0.5×~2×）、字幕时间轴 ±0.2s 调整；
-- 首页 + 节目页（v0.9.x，故事屋暖色 UI）：继续上次、我的节目、最近练习、本周/今日目标、搜索、家长入口、称呼设置；真实 NAS 缩略图与剧集解析；4 列剧集网格；
-- 离线/异常处理（v0.9.4）：无网络/LAN 不可用立即降级到离线首页（可看本地视频、网络恢复自动重试）；NAS 不可达 12 秒超时兜底；SMB 客户端后台释放避免 AMSMB2 同步析构卡主线程触发 watchdog；网络/前后台/加载日志；
-- MKV 导航压力测试脚本（`SMR_NAV_STRESS=1`，见 `docs/NAVIGATION-STRESS.md`）；
-- 跟读录音：绑定当前视频；右侧台本直接显示已录（橙色麦克风/回放）与未录（灰色麦克风）；同句重录覆盖；说话后停顿 1.5s 自动停；外接键盘按住 Q 录音、松开停止；
-- MKV/HEVC 10-bit/Opus：VLCKit 引擎；iPad 端提取内嵌 SRT，接入叠字/台本/自动暂停/词汇/翻译；字幕优先写回源目录；
-- Kotlin commonTest 覆盖 SRT 解析；macOS arm64 测试通过。
+## 当前功能
 
-## 目录
+### 首页 / 节目页
+- 「小影跟读」暖色故事屋 UI，面向青少年（非低龄卡通）；支持 iPad 横/竖屏；
+- 首页：继续上次、我的节目、收藏句子、最近练习、本周练习/今日目标、连续天数；
+- 节目页：封面/简介、继续上次 / 收藏 / 从第 1 集开始、季切换、4 列剧集网格；
+- 真实 NAS 缩略图（`-thumb.jpg`）优先，失败时暖色渐变 fallback；同一集 `.mkv` 与 `.html5.mp4` 合并，优先 MKV；
+- 文件路径不上首页；不可识别的目录走「全部节目 / 家长 → 原始文件浏览」兜底；
+- 搜索、家长入口、称呼设置（默认 Eason）；
+- 剧集标题：文件名自带标题才显示（如 LoveMonster `S01E01. Sharing_With_Others_Day`）；Bluey 仅 `Bluey-01x01.mkv`，显示「第 1 集 / S1E01」，不伪造标题。
+
+### 播放与学习
+- MP4/MOV：AVPlayer；MKV/WebM/HEVC/Opus：MobileVLCKit；
+- 播放器内通过 App 本地 HTTP Range 服务读取 SMB（2MB 分块 + Range 缓存）；
+- 逐句台本（共用 `TranscriptPane`）：点句跳转、上下句、当前句高亮、中英显示切换、一键关字幕；
+- 自动暂停：句尾暂停 + 空格/点击重播；支持自动暂停 / 连续播放 / 单句循环；
+- 倍速（0.5×~2×）、字幕偏移 ±0.2s、硬字幕挡条（拖动/缩放/透明度/持久化）、断点续播、播放历史；
+- 键盘快捷键可配置，默认对齐 DashPlayer：空格/↑/w 播放暂停、←/a 上一句、→/d 下一句、↓/s 重播、u 自动暂停、e 英文、c 中文、b 中英、p 倍速、z/x 字幕偏移；
+- Apple 本地翻译（默认；`c` 开中文且缺翻译时自动触发）+ 可选 OpenAI 兼容 AI 翻译；
+- 双语字幕缓存、MKV 内嵌 SRT 提取（首次写回源目录 `.embedded.srt` 或本地缓存）；
+- 自动暂停使用 VLC 10Hz 轮询 + 边界迟滞/grace 锁定，并有导航压力测试脚本（见下）。
+
+### 句子收藏（v0.9.5）
+- 播放页右侧台本每句旁有星标；点击收藏/取消收藏；
+- 首页「收藏句子」区域展示最近收藏，「收藏句子」卡片进入完整列表；
+- 点收藏句子 → 打开对应视频并**跳到该句开头开始播放**（按视频时间轴跳转，不依赖原句索引）；
+- 收藏保存在 `Documents/favorites.json`；列表支持删除；
+- 原「收藏文件夹」仍在「家长 → 原始文件浏览」里。
+
+### 录音跟读
+- 绑定当前视频；右侧台本显示录音状态：已录橙色麦克风/回放，未录灰色麦克风；
+- 每句独立文件：`Documents/Recordings/<视频ID>/line-<句号>.m4a`；同句重录覆盖，不覆盖其他句；
+- 旧版 `<视频ID>-L<句号>.m4a` 自动迁移；
+- 说话后停顿 1.5 秒自动停；开头没说话不会停；手动停止；120 秒安全上限；
+- 顶部按钮「回放本句」（当前高亮句）或「回放上次」；台本每行也可单独回放；
+- 外接键盘按住 `Q` 录音、松开停止（尚未用实体键盘验收）；
+- 录音目标句以当前高亮句为准，拖动/点句/下一句/自动暂停都会同步。
+
+### 词汇
+- KMP `VocabularyExtractor`：顺序、去重、停用词、轻量词形归一；
+- SQLite 跨视频词汇库（`Documents/vocabulary.sqlite3`）；播放页当前词表、词卡中文/英文释义、原句、出现次数；
+- 家长 → 词汇工坊；极简复习（认识/不认识 + 间隔），完整复习流程待单独设计。
+
+### 其他
+- 本地视频导入（mp4/mov + 同名 srt）；本地视频/录音/收藏均保存在 App 沙盒；
+- 家长入口：称呼、本地视频、词汇工坊、原始文件浏览、SMB/AI/快捷键、版本信息；
+- 统一浅色主题：首页、节目页、设置、家长、播放页顶栏/台本；视频画布保持黑色；
+- App 图标：珊瑚橙底 + 小影播放/影子标记（Assets.xcassets/AppIcon；已真机桌面确认，截图 `docs/evidence/home-screen-icon-v095.png`）。
+
+### 稳定性 / 异常处理
+- `NWPathMonitor`：LAN 不可用（无 WiFi/有线，仅蜂窝也算离线）时立即显示「现在没有网络」，不尝试 SMB；可看本地视频；网络恢复自动重试；
+- 首页加载 12 秒 watchdog：NAS 不可达时显示「NAS 连接超时」，不再久等；
+- `SMBClientKeeper`：SMB 客户端保留在内存，旧连接只在后台队列释放；避免无网后台时 AMSMB2 在主线程同步 `disconnect()` 触发 iOS watchdog（0x8BADF00D）；
+- 诊断日志 `Documents/diagnostics.log`：启动/场景阶段、网络、加载、VLC、字幕提取、自动暂停、录音、收藏、跳转等。
+
+## 技术与目录
 
 ```text
-core/                KMP 共享核心（Phase 0 只有 SRT 解析）
-ios/                 SwiftUI iPad App + XcodeGen 工程描述
-vendor/AMSMB2/       AMSMB2 4.0.3 + libsmb2（本地静态化，见 PATCH-NOTES）
-scripts/             工具链、构建、测试媒体、临时 SMB
-docs/                Phase 0 计划、验收、token 记录
+core/                   KMP 共享核心（SRT 解析、词汇抽取；commonTest）
+ios/                    SwiftUI iPad App + XcodeGen 工程
+  ShadowReading/
+    RootView.swift      根视图（浅色主题、首次设置/首页切换）
+    UI/                 首页 HomeView、节目页 ShowPage、家长 ParentView、收藏 FavoritesView、
+                        主题 BrandTheme、缩略图 ThumbnailStore、NASLibrary、PlaybackLauncher、
+                        NetworkMonitor、SMBClientKeeper
+    Views/              PlayerScreen（AVPlayer）、VLCPlayerScreen（VLCKit）、TranscriptPane、
+                        BrowserView、LocalMediaView、SettingsView、VocabularyLibraryView、...
+    RecorderController.swift  跟读录音（按句存储/回放/迁移）
+    FavoriteSentenceStore.swift  句子收藏 JSON 存储
+    Player/LocalRangeServer.swift
+    SMB/SMBClient.swift + AMSMB2（vendor）
+vendor/AMSMB2           SMB2 依赖（已提交）
+vendor/MobileVLCKit.framework  约 94MB，不提交，bootstrap-vlc.sh 下载
+scripts/                bootstrap、build-core、generate-xcode、build-device、bootstrap-vlc、
+                        make-test-media、start-test-smb
+docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/ISSUES/TOKEN-LOG、
+                        UI-REDESIGN、design/（mockup + 图标源文件）、evidence/
 ```
 
-## 构建（Phase 0）
+## 构建
 
-前置：macOS + Xcode 27+、系统 Python 3.9（仅测试 SMB 用）、网络。
+环境：macOS + Xcode（部署目标 iPadOS 18+）、XcodeGen、JDK 21 + Gradle、Python impacket、iPad 真机签名。
 
 ```bash
 ./scripts/bootstrap.sh          # XcodeGen + JDK 21 + Gradle + impacket
-./scripts/bootstrap-vlc.sh      # MobileVLCKit（约 94MB，仓库不提交二进制）
-./scripts/make-test-media.sh    # 生成 60s MP4 + 双语 SRT
-./scripts/build-core.sh         # KMP framework + common tests
-./scripts/generate-xcode.sh     # 生成 ios/ShadowReading.xcodeproj
-# 用 Xcode 打开，或用脚本签名构建（需要已登录 Apple ID 的 Xcode）
-./scripts/build-device.sh <iPad-UDID>
-```
-
-真机安装（开发期）：
-
-```bash
+./scripts/bootstrap-vlc.sh      # MobileVLCKit（约 94MB，仓库不提交）
+./scripts/build-core.sh         # 编译 KMP SRT/Vocab framework
+./scripts/generate-xcode.sh     # 生成 Xcode 工程
+xcodebuild -project ios/ShadowReading.xcodeproj -scheme ShadowReading \
+  -configuration Debug -destination 'platform=iOS,id=<UDID>' \
+  -derivedDataPath ios/DerivedData -allowProvisioningUpdates build
 xcrun devicectl device install app --device <UDID> \
   ios/DerivedData/Build/Products/Debug-iphoneos/ShadowReading.app
 ```
 
-### 测试 SMB + 自动播放
+首次运行：在设置页填写 NAS 地址/端口/共享名（如 `videos/eason`）/账号/密码并保存；未保存配置时根视图显示设置页。
+
+### 测试 SMB / 自动化入口
 
 ```bash
-./scripts/start-test-smb.sh     # 临时 SMB 测试服务；账号/密码用 SMB_TEST_USER / SMB_TEST_PASS 覆盖
+./scripts/start-test-smb.sh     # 本机临时 SMB；账号/密码用 SMB_TEST_USER/SMB_TEST_PASS 覆盖
 xcrun devicectl device process launch --device <UDID> \
   --environment-variables '{"SMR_USE_ENV_CONFIG":"1","SMR_SMB_HOST":"<Mac局域网IP>","SMR_SMB_PORT":"1446","SMR_SMB_SHARE":"media","SMR_SMB_USER":"<test-user>","SMR_SMB_PASSWORD":"<test-password>","SMR_AUTOPLAY":"1"}' \
   com.lizhenbang.shadowreading
 ```
 
-首次启动 iPad 会询问「允许查找本地网络中的设备」，必须点允许（重装 App 后会被重置）。
+常用环境变量：
 
-> `SMR_USE_ENV_CONFIG=1` 只用于自动化测试；不加这个开关时 App 只读设置页里保存的 NAS 配置，避免测试环境变量污染正式设置。
+| 变量 | 用途 |
+| --- | --- |
+| `SMR_USE_ENV_CONFIG=1` | 使用测试 SMB 配置，不污染用户保存的 NAS 设置 |
+| `SMR_AUTOPLAY=1` + `SMR_AUTOPLAY_NAME=...` | 启动后自动打开匹配视频 |
+| `SMR_AUTOSHOW_NAME=Bluey` | 自动进入匹配的节目页 |
+| `SMR_NAV_STRESS=1` + `SMR_NAV_STRESS_MODE=next\|prev\|multi\|autopause` + `SMR_NAV_STRESS_COUNT` | 导航/自动暂停压力测试，写 `Documents/navigation-stress.log` |
+| `SMR_AUTOOPEN_FAVORITE=1` | 自动打开第一条收藏句子（测试跳转） |
+| `SMR_DEBUG_OFFLINE=1` | 强制离线首页（测试离线 UI） |
+| `SMR_DEBUG_SETTINGS=1` / `SMR_DEBUG_PARENT=1` / `SMR_DEBUG_FAVORITES=1` | 直接打开设置/家长/收藏页调试截图 |
+| `SMR_AUTOTRANSLATE=1` | 自动触发 Apple 翻译 |
 
-## 本地视频
+### 测试结果（真机）
 
-媒体库右上角「文件夹+」→ 本地视频：从「文件」导入 mp4/mov 和同名 .srt（可选），直接 AVPlayer 播放，不走 SMB。MKV 仍不支持（Phase 2）。
+- MKV 自动暂停：Bluey S1E01（外挂/内嵌）12/12、S1E02 12/12、S1E03 12/12；S3E01 4K 重测 12/12；`next` 20 次 0 MISMATCH；
+- 录音：四句分别存为 `line-42/45/48/50.m4a`，回放日志逐句匹配；串句问题修复见 `docs/ISSUES.md` I-007；
+- 收藏句子：首页展示、点开跳转目标时间（MP4 `target=321.80` → 自动暂停 `end=327.64`；VLC `initial pending idx=2 target=7.47` → `autopause line=2 end=17.87`）；
+- 离线/看门狗：强制离线立即降级；不可达 12 秒超时；后台切换进程存活；崩溃根因见 `docs/ISSUES.md` I-008（0x8BADF00D，AMSMB2 同步析构）。
 
-## 已知问题
+## 已知问题 / 待验证
 
-1. AI 翻译需要你在设置里填 Base URL/模型/API Key；代码与 mock 接口已验证，尚未用真实 Key 在真机跑。
-2. 免费签名重装会重置 iPad「本地网络」权限，需要重新点允许。
-3. 测试 SMB 是 Mac 上的 Python 服务；真实 NAS 的起播/Seek 速度还要再测。
-4. MKV/4K HEVC 10-bit/Opus/内嵌字幕不在本阶段；Phase 2 用 VLCKit/转封装/字幕提取。
-5. 跨视频词汇库、SQLite 持久化、复习流程是下一阶段产品化工作。
-## 下一步
+- **I-001**：MP4（AVPlayer）偶发跳转异常，待加 AVPlayer 压力测试后修；
+- **I-008**：无 WLAN 后台看门狗崩溃已按崩溃栈修复（v0.9.4+），待用户真机“拿出 WLAN → 最小化 → 再打开”验证；
+- `Q` 按住录音尚未用外接键盘验收；
+- MKV 字幕仅支持 `S_TEXT/UTF8`；ASS/PGS/图像字幕、字幕轨选择未做；
+- 首次 MKV 字幕提取仍需扫描整份文件（约 1~2 分钟，取决于 NAS 速度）；后续可优化流式解析；
+- 完整复习流程、AI 整句学习/离线词典/发音、片段收藏、ASR、Android 尚在后续计划；
+- 正式上架前需审查 LGPL（MobileVLCKit/libsmb2）合规。
 
-- 跨视频词汇库：按视频播放顺序聚合、去重、出现顺序排序；
-- SQLite 持久化（词汇/翻译/播放记录）；
-- 词卡英文释义、词性、复习流程；
-- 真实 NAS 与 1GB 文件测试；
-- Phase 2：MKV/H.265（VLCKit）+ 内嵌字幕提取；
-- Android（KMP 复用）。
+## 数据位置与卸载
 
-## 许可
+App 沙盒 `Documents/`：
 
-App 代码待定（预计与 v1 一致 AGPL-3.0）。AMSMB2 为 MIT，libsmb2 为 LGPL-2.1，见 `vendor/AMSMB2` 内许可证。Phase 0 测试凭据与脚本不得用于生产。
+- `favorites.json`：句子收藏；
+- `Recordings/<视频ID>/line-<句号>.m4a`：跟读录音；
+- `translation-cache.json`：翻译缓存；
+- `vocabulary.sqlite3`、`playback-history.sqlite3`：词汇/播放历史；
+- `SubtitleCache/`：提取的字幕缓存；
+- `diagnostics.log`、`navigation-stress.log`：诊断/压力测试日志。
+
+卸载 App 会删除整个沙盒；NAS 源目录的 `<视频名>.embedded.srt` 不会被删（但只含英文字幕，不含翻译/收藏/录音）。Keychain 中的 SMB 密码/AI Key 卸载后可能保留，需在设置里删除。
+
+## 归档
+
+- GitHub：https://github.com/lijingyi2002/shadow-specking-app
+- 分支：`main`；版本 tag 见仓库 Releases/Tags；未验收版本不推送。
+- 设计源文件：`docs/design/`（首页/节目页 mockup、App 图标 CoreGraphics 生成脚本 `make-app-icon.swift`）
+- Issue 记录：`docs/ISSUES.md`

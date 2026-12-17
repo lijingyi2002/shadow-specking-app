@@ -17,6 +17,8 @@ struct TranscriptPane: View {
     let isPlayingRecording: Bool
     let onPlayRecording: (RecordingItem) -> Void
     let onDeleteRecording: (RecordingItem) -> Void
+    let isFavorite: (SubtitleLine) -> Bool
+    let onToggleFavorite: (Int, SubtitleLine) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -66,7 +68,18 @@ struct TranscriptPane: View {
                                 }
                                 .buttonStyle(.plain)
 
-                                recordingControl(index: index)
+                                HStack(spacing: 4) {
+                                    let favorite = isFavorite(line)
+                                    Button {
+                                        onToggleFavorite(index, line)
+                                    } label: {
+                                        Image(systemName: favorite ? "star.fill" : "star")
+                                            .foregroundStyle(favorite ? Palette.amber : Palette.muted.opacity(0.55))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(favorite ? "取消收藏这句" : "收藏这句")
+                                    recordingControl(index: index)
+                                }
                             }
                             .padding(10)
                             .background(
@@ -75,6 +88,11 @@ struct TranscriptPane: View {
                             )
                             .foregroundStyle(index == currentIndex ? Palette.ink : Palette.inkSoft)
                             .contextMenu {
+                                Button {
+                                    onToggleFavorite(index, line)
+                                } label: {
+                                    Label(isFavorite(line) ? "取消收藏" : "收藏这句", systemImage: isFavorite(line) ? "star.slash" : "star")
+                                }
                                 if let recording = recordings[index] {
                                     Button("删除这句录音", role: .destructive) {
                                         onDeleteRecording(recording)

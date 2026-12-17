@@ -18,7 +18,7 @@ final class PlaybackLauncher: ObservableObject {
         return next
     }
 
-    func openSMB(path: String, title: String, size: Int64, settings: SettingsStore) async {
+    func openSMB(path: String, title: String, size: Int64, settings: SettingsStore, initialSeek: Double? = nil) async {
         guard !opening else { return }
         opening = true
         defer { opening = false }
@@ -50,7 +50,8 @@ final class PlaybackLauncher: ObservableObject {
                 videoPath: path,
                 subtitlePath: subtitle,
                 streamURL: url,
-                size: resolvedSize
+                size: resolvedSize,
+                initialSeekTime: initialSeek
             )
         } catch {
             Diagnostics.log("open smb failed step=\(step) path=\(path) size=\(size) error=\(error.localizedDescription)")
@@ -58,32 +59,52 @@ final class PlaybackLauncher: ObservableObject {
         }
     }
 
-    func open(_ episode: VideoEpisode, settings: SettingsStore) async {
-        await openSMB(path: episode.path, title: episode.name, size: episode.size, settings: settings)
+    func open(_ episode: VideoEpisode, settings: SettingsStore, initialSeek: Double? = nil) async {
+        await openSMB(path: episode.path, title: episode.name, size: episode.size, settings: settings, initialSeek: initialSeek)
     }
 
     func open(_ record: PlaybackHistoryRecord, settings: SettingsStore) async {
         if record.isLocal {
-            let url = URL(fileURLWithPath: record.path)
-            guard FileManager.default.fileExists(atPath: url.path) else {
-                error = "本地视频已经不在 App 里了。"
-                return
-            }
-            let subtitleURL = url.deletingPathExtension().appendingPathExtension("srt")
-            let localSubtitle = FileManager.default.fileExists(atPath: subtitleURL.path) ? subtitleURL : nil
-            let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
-            error = nil
-            selected = PlaybackItem(
-                title: record.title,
-                videoPath: url.path,
-                subtitlePath: localSubtitle?.path,
-                streamURL: url,
-                size: size,
-                localSubtitleURL: localSubtitle
-            )
+            openLocal(path: record.path, title: record.title, initialSeek: nil)
         } else {
             await openSMB(path: record.path, title: record.title, size: 0, settings: settings)
         }
+    }
+
+    /// 收藏句子：打开对应视频并跳到该句开头播放。
+    func open(_ favorite: FavoriteSentence, settings: SettingsStore) async {
+        if favorite.isLocal {
+            openLocal(path: favorite.videoPath, title: favorite.mediaTitle, initialSeek: favorite.start)
+        } else {
+            await openSMB(
+                path: favorite.videoPath,
+                title: favorite.mediaTitle,
+                size: 0,
+                settings: settings,
+                initialSeek: favorite.start
+            )
+        }
+    }
+
+    private func openLocal(path: String, title: String, initialSeek: Double?) {
+        let url = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            error = "本地视频已经不在 App 里了。"
+            return
+        }
+        let subtitleURL = url.deletingPathExtension().appendingPathExtension("srt")
+        let localSubtitle = FileManager.default.fileExists(atPath: subtitleURL.path) ? subtitleURL : nil
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+        error = nil
+        selected = PlaybackItem(
+            title: title,
+            videoPath: url.path,
+            subtitlePath: localSubtitle?.path,
+            streamURL: url,
+            size: size,
+            localSubtitleURL: localSubtitle,
+            initialSeekTime: initialSeek
+        )
     }
 
     func clearError() {

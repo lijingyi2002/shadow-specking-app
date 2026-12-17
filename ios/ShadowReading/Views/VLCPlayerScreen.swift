@@ -34,6 +34,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private var extracting = false
     private var started = false
     private var pendingNavigationIndex: Int?
+    private var pendingSeekTarget: Double?
     private var pendingDeadline: Date?
     private var pollTimer: Timer?
     private var stressTask: Task<Void, Never>?
@@ -57,7 +58,8 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         media.addOption(":network-caching=1500")
         player.media = media
         player.delegate = self
-        if let record = history.record(for: item.videoPath), record.position > 5 {
+        if item.initialSeekTime == nil,
+           let record = history.record(for: item.videoPath), record.position > 5 {
             resumedFrom = record.position
         }
         subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
@@ -137,6 +139,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         Diagnostics.log("replay line=\(line.id)")
         awaitingReplay = false
         pendingNavigationIndex = currentIndex
+        pendingSeekTarget = nil
         pendingDeadline = Date().addingTimeInterval(2.0)
         seek(to: line.start + subtitleOffset)
         player.play()
@@ -146,6 +149,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     func seekToLine(_ line: SubtitleLine) {
         guard let target = lines.firstIndex(where: { $0.id == line.id }) else { return }
         pendingNavigationIndex = target
+        pendingSeekTarget = nil
         pendingDeadline = Date().addingTimeInterval(2.0)
         currentIndex = target
         awaitingReplay = false
@@ -161,6 +165,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         let base = currentIndex < 0 ? 0 : currentIndex
         let target = min(max(base + offset, 0), lines.count - 1)
         pendingNavigationIndex = target
+        pendingSeekTarget = nil
         pendingDeadline = Date().addingTimeInterval(2.0)
         currentIndex = target
         awaitingReplay = false
@@ -273,6 +278,22 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private func restorePositionIfNeeded() {
         guard !restored else { return }
         restored = true
+        if let initial = item.initialSeekTime {
+            // 收藏句子跳转：直接跳到该句开头；用 pending 锁定目标句，
+            // 避免收藏句正好是下一句起点时先触发上一句自动暂停。
+            if !lines.isEmpty {
+                let subtitleTarget = initial - subtitleOffset
+                if let idx = lines.lastIndex(where: { $0.start <= subtitleTarget + 0.06 }) {
+                    pendingNavigationIndex = idx
+                    pendingSeekTarget = initial
+                    pendingDeadline = Date().addingTimeInterval(3.0)
+                    currentIndex = idx
+                    Diagnostics.log("initial pending idx=\(idx) target=\(String(format: "%.2f", initial))")
+                }
+            }
+            player.time = VLCTime(int: Int32(max(0, initial) * 1000))
+            return
+        }
         guard let position = resumedFrom, position > 1 else { return }
         player.time = VLCTime(int: Int32(position * 1000))
     }
@@ -687,13 +708,14 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         let subtitleTime = time - subtitleOffset
         if let pending = pendingNavigationIndex,
            pending >= 0, pending < lines.count {
-            let targetStart = lines[pending].start + subtitleOffset
+            let targetStart = pendingSeekTarget ?? (lines[pending].start + subtitleOffset)
             let reached = abs(time - targetStart) <= 1.5
             let timedOut = pendingDeadline.map { Date() >= $0 } ?? false
             if reached || timedOut {
                 // 超时也不回退到旧句；保持目标句，交给后续播放/重试修正。
                 currentIndex = pending
                 pendingNavigationIndex = nil
+                pendingSeekTarget = nil
                 pendingDeadline = nil
                 navigationGraceUntil = Date().addingTimeInterval(0.7)
                 lastSubtitleTime = subtitleTime
@@ -790,6 +812,7 @@ struct VLCPlayerScreen: View {
     @State private var showVocabulary = false
     @State private var showTranscript = true
     @StateObject private var recorder = RecorderController()
+    @ObservedObject private var favorites = FavoriteSentenceStore.shared
     @State private var recordKeyHeld = false
     @State private var recordingTargetLine: Int?
 
@@ -834,7 +857,13 @@ struct VLCPlayerScreen: View {
                                 recorder.play(url: rec.url)
                             }
                         },
-                        onDeleteRecording: { recorder.delete($0) }
+                        onDeleteRecording: { recorder.delete($0) },
+                        isFavorite: { line in
+                            favorites.isFavorite(videoPath: model.item.videoPath, start: line.start + model.subtitleOffset)
+                        },
+                        onToggleFavorite: { index, line in
+                            toggleFavorite(line: line, index: index)
+                        }
                     )
                     .frame(width: 380)
                 }
@@ -891,6 +920,34 @@ struct VLCPlayerScreen: View {
             model.stop()
             recorder.cleanup()
         }
+    }
+
+    private func toggleFavorite(line: SubtitleLine, index: Int) {
+        let rawStart = line.start + model.subtitleOffset
+        let rawEnd = line.end + model.subtitleOffset
+        let isLocal = model.item.streamURL.isFileURL
+        let parsed = NASLibrary.parseEpisode(
+            name: (model.item.videoPath as NSString).lastPathComponent,
+            path: model.item.videoPath,
+            showTitle: ""
+        )
+        let show = isLocal ? "本地视频" : NASLibrary.resolveShowTitle(path: model.item.videoPath, fallback: parsed.showTitle)
+        let favorite = FavoriteSentence(
+            id: FavoriteSentence.key(videoPath: model.item.videoPath, start: rawStart),
+            videoPath: model.item.videoPath,
+            mediaTitle: model.item.title,
+            showTitle: show,
+            code: parsed.code,
+            lineIndex: index,
+            start: rawStart,
+            end: rawEnd,
+            en: line.en,
+            cn: line.cn,
+            isLocal: isLocal,
+            createdAt: Date().timeIntervalSince1970
+        )
+        favorites.toggle(favorite)
+        Diagnostics.log("favorite toggle line=\(index) on=\(favorites.isFavorite(videoPath: model.item.videoPath, start: rawStart))")
     }
 
     private func startRecording(holdKey: Bool = false) {

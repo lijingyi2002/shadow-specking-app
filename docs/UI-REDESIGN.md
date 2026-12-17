@@ -161,3 +161,15 @@
    - 录音目标句按当前播放时间重新定位（修复拖动进度条/Seek 后 `currentIndex` 仍是旧句、导致覆盖别的句子）；录音条显示「第 N 句」。
    - 增加 `record tap / record start / record finish / record overwrite` 诊断日志，便于排查串句。
    - `RecordingStats` 兼容新旧结构与子目录。
+
+
+## v0.9.5（图标 + 句子收藏 + README）
+
+- **App 图标**：`Assets.xcassets/AppIcon.appiconset`（1024 珊瑚橙底 + 小影播放标记）；真机桌面已生效。
+- **句子收藏**：
+  - 播放页台本每句星标（`TranscriptPane.isFavorite/onToggleFavorite`）；当前高亮句的顶部「回放本句」保持录音回放；
+  - 首页新增「收藏句子」区域（最多 4 条）+「收藏句子」卡片（`FavoritesView` 完整列表，可删除）；
+  - 点击收藏 → `PlaybackLauncher.open(favorite:)` 带 `initialSeekTime` 打开视频并跳过历史续播；MP4 用 pending seek target 保护、VLC 用待到达索引保护，避免先触达上一句自动暂停；
+  - 存储 `Documents/favorites.json`。
+- **README** 重写，覆盖首页/节目页、收藏、录音、离线/看门狗修复、构建/测试/已知问题/数据位置。
+- 真机验证截图：`docs/evidence/home-favorites-v095.png`、`favorites-list-v095.png`、`favorite-jump-v095e.png`、`favorite-jump-vlc-v095b.png`、`home-screen-icon-v095.png`。

@@ -10,19 +10,22 @@ struct PlaybackItem: Identifiable {
     let size: Int64
     /// 本地视频时直接指向沙盒里的 SRT；SMB 视频为 nil。
     let localSubtitleURL: URL?
+    /// 收藏句子跳转：打开后直接从这个视频时间开始播放（nil = 沿用历史续播）。
+    let initialSeekTime: Double?
 
     var needsVLC: Bool {
         let ext = (videoPath as NSString).pathExtension.lowercased()
         return ["mkv", "webm", "avi", "ts", "m2ts", "flv", "wmv"].contains(ext)
     }
 
-    init(title: String, videoPath: String, subtitlePath: String?, streamURL: URL, size: Int64, localSubtitleURL: URL? = nil) {
+    init(title: String, videoPath: String, subtitlePath: String?, streamURL: URL, size: Int64, localSubtitleURL: URL? = nil, initialSeekTime: Double? = nil) {
         self.title = title
         self.videoPath = videoPath
         self.subtitlePath = subtitlePath
         self.streamURL = streamURL
         self.size = size
         self.localSubtitleURL = localSubtitleURL
+        self.initialSeekTime = initialSeekTime
     }
 }
 

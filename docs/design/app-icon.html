@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100vw;height:100vh;overflow:hidden;background:#F2613F}
+.icon{position:fixed;inset:0;width:100vw;height:100vh;overflow:hidden;
+  background:
+    radial-gradient(700px 620px at 78% 12%, #FFB37F 0%, transparent 68%),
+    radial-gradient(700px 620px at 12% 92%, #E94E2E 0%, transparent 70%),
+    linear-gradient(145deg, #FF956B 0%, #F2613F 58%, #E24C2D 100%);}
+.icon::after{content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.10) .8px, transparent .8px);background-size:7px 7px;opacity:.5}
+.ring{position:absolute;width:820px;height:820px;border-radius:50%;left:102px;top:102px;background:rgba(255,255,255,.08)}
+.shadow{position:absolute;width:410px;height:410px;border-radius:50%;left:492px;top:512px;background:rgba(43,45,66,.30)}
+.core{position:absolute;width:410px;height:410px;border-radius:50%;left:352px;top:332px;background:#FFF8EE;box-shadow:0 34px 60px rgba(120,46,24,.24)}
+.play{position:absolute;left:520px;top:438px;width:0;height:0;border-top:100px solid transparent;border-bottom:100px solid transparent;border-left:168px solid #2B2D42;filter:drop-shadow(0 8px 0 rgba(43,45,66,.12))}
+.spark{position:absolute;border-radius:50%;background:#FFE0A6;opacity:.95}
+</style></head><body>
+<div class="icon">
+  <div class="ring"></div>
+  <div class="shadow"></div>
+  <div class="core"></div>
+  <div class="play"></div>
+  <div class="spark" style="width:26px;height:26px;left:760px;top:278px"></div>
+  <div class="spark" style="width:15px;height:15px;left:222px;top:646px"></div>
+  <div class="spark" style="width:12px;height:12px;left:790px;top:744px;opacity:.65"></div>
+</div>
+</body></html>

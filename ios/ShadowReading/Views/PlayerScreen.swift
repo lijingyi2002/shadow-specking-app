@@ -52,6 +52,7 @@ final class PlayerViewModel: ObservableObject {
     private var lastHistorySave: Double = 0
     private var resumeApplied = false
     private var pendingNavigationIndex: Int?
+    private var pendingSeekTarget: Double?
     @Published var translating = false
     @Published var translationMessage: String?
     @Published var translationError: String?
@@ -144,6 +145,7 @@ final class PlayerViewModel: ObservableObject {
     func seek(toTime time: Double) {
         awaitingReplay = false
         pendingNavigationIndex = nil
+        pendingSeekTarget = nil
         let t = time - subtitleOffset
         if let idx = lines.lastIndex(where: { $0.start <= t + 0.06 }) {
             currentIndex = idx
@@ -205,6 +207,7 @@ final class PlayerViewModel: ObservableObject {
         if let target = lines.firstIndex(where: { $0.id == line.id }) {
             currentIndex = target
             pendingNavigationIndex = target
+            pendingSeekTarget = nil
         }
         isSeeking = true
         let target = CMTime(seconds: max(0, line.start + subtitleOffset + 0.01), preferredTimescale: 600)
@@ -362,10 +365,28 @@ final class PlayerViewModel: ObservableObject {
     func prepareResume() async {
         guard !resumeApplied else { return }
         resumeApplied = true
-        guard let record = history.record(for: item.videoPath),
-              record.position > 5,
-              record.duration <= 0 || record.position < record.duration - 5 else { return }
-        resumedFrom = record.position
+        let target: Double?
+        if let initial = item.initialSeekTime {
+            // 收藏句子跳转：直接跳到该句开头，不显示“已从…继续”，也不走历史续播。
+            target = max(0, initial)
+            Diagnostics.log("prepareResume favorite target=\(String(format: "%.2f", initial))")
+        } else if let record = history.record(for: item.videoPath),
+                  record.position > 5,
+                  record.duration <= 0 || record.position < record.duration - 5 {
+            resumedFrom = record.position
+            target = record.position
+            Diagnostics.log("prepareResume history target=\(String(format: "%.2f", record.position))")
+        } else {
+            target = nil
+        }
+        guard let target else { return }
+        let subtitleTarget = target - subtitleOffset
+        if let idx = lines.lastIndex(where: { $0.start <= subtitleTarget + 0.06 }) {
+            pendingNavigationIndex = idx
+            pendingSeekTarget = target
+            currentIndex = idx
+            Diagnostics.log("prepareResume pending idx=\(idx) start=\(String(format: "%.2f", lines[idx].start)) end=\(String(format: "%.2f", lines[idx].end))")
+        }
         // 起播前等 AVPlayerItem 可用，否则 seek 会被吞掉。
         if let asset = player.currentItem?.asset {
             _ = try? await asset.load(.duration)
@@ -373,7 +394,7 @@ final class PlayerViewModel: ObservableObject {
         isSeeking = true
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             player.seek(
-                to: CMTime(seconds: record.position, preferredTimescale: 600),
+                to: CMTime(seconds: target, preferredTimescale: 600),
                 toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600),
                 toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)
             ) { _ in
@@ -442,14 +463,31 @@ final class PlayerViewModel: ObservableObject {
         if let itemDuration = player.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
             duration = itemDuration
         }
+        // Seek 过程中不要用中间时间触发自动暂停/改句；等 Seek 完成再判断。
+        if isSeeking { return }
         if player.timeControlStatus == .playing {
             saveHistory()
         }
         if lines.isEmpty { return }
         if let pending = pendingNavigationIndex, pending >= 0, pending < lines.count {
-            let target = lines[pending].start + subtitleOffset
-            if abs(seconds - target) <= 0.75 {
+            let target = pendingSeekTarget ?? (lines[pending].start + subtitleOffset)
+            // 必须到达或越过目标才算就绪；Seek 提前落点（如 321.47 vs 321.80）时继续等，避免把当前句算回上一句。
+            if seconds >= target - 0.05, seconds <= target + 0.75 {
+                Diagnostics.log("pending cleared target=\(pending) seconds=\(String(format: "%.2f", seconds)) current=\(currentIndex)")
                 pendingNavigationIndex = nil
+                pendingSeekTarget = nil
+                currentIndex = pending
+                return
+            } else if seconds > target + 0.75 {
+                // Seek 越过了目标较多：放弃 pending，按实际时间更新，避免自动暂停永久失效。
+                Diagnostics.log("pending overshoot target=\(pending) seconds=\(String(format: "%.2f", seconds))")
+                pendingNavigationIndex = nil
+                pendingSeekTarget = nil
+                let subtitleTime = seconds - subtitleOffset
+                if let idx = lines.lastIndex(where: { $0.start <= subtitleTime + 0.06 }) {
+                    currentIndex = idx
+                }
+                return
             } else {
                 return
             }
@@ -474,6 +512,7 @@ final class PlayerViewModel: ObservableObject {
             }
             currentIndex = previousIndex
             awaitingReplay = true
+            Diagnostics.log("MP4 autopause line=\(previousIndex) end=\(String(format: "%.2f", end)) seconds=\(String(format: "%.2f", seconds))")
             return
         }
         if subtitleTime < (lines.first?.start ?? 0) {
@@ -526,6 +565,7 @@ struct PlayerScreen: View {
     @State private var showMaskSettings = false
     @State private var showTranscript = true
     @StateObject private var recorder = RecorderController()
+    @ObservedObject private var favorites = FavoriteSentenceStore.shared
     @State private var recordKeyHeld = false
     @State private var recordingTargetLine: Int?
 
@@ -571,7 +611,13 @@ struct PlayerScreen: View {
                                 recorder.play(url: rec.url)
                             }
                         },
-                        onDeleteRecording: { recorder.delete($0) }
+                        onDeleteRecording: { recorder.delete($0) },
+                        isFavorite: { line in
+                            favorites.isFavorite(videoPath: model.item.videoPath, start: line.start + model.subtitleOffset)
+                        },
+                        onToggleFavorite: { index, line in
+                            toggleFavorite(line: line, index: index)
+                        }
                     )
                     .frame(width: 380)
                 }
@@ -630,6 +676,34 @@ struct PlayerScreen: View {
             model.stop()
             recorder.cleanup()
         }
+    }
+
+    private func toggleFavorite(line: SubtitleLine, index: Int) {
+        let rawStart = line.start + model.subtitleOffset
+        let rawEnd = line.end + model.subtitleOffset
+        let isLocal = model.item.streamURL.isFileURL
+        let parsed = NASLibrary.parseEpisode(
+            name: (model.item.videoPath as NSString).lastPathComponent,
+            path: model.item.videoPath,
+            showTitle: ""
+        )
+        let show = isLocal ? "本地视频" : NASLibrary.resolveShowTitle(path: model.item.videoPath, fallback: parsed.showTitle)
+        let favorite = FavoriteSentence(
+            id: FavoriteSentence.key(videoPath: model.item.videoPath, start: rawStart),
+            videoPath: model.item.videoPath,
+            mediaTitle: model.item.title,
+            showTitle: show,
+            code: parsed.code,
+            lineIndex: index,
+            start: rawStart,
+            end: rawEnd,
+            en: line.en,
+            cn: line.cn,
+            isLocal: isLocal,
+            createdAt: Date().timeIntervalSince1970
+        )
+        favorites.toggle(favorite)
+        Diagnostics.log("favorite toggle line=\(index) on=\(favorites.isFavorite(videoPath: model.item.videoPath, start: rawStart))")
     }
 
     private func startRecording(holdKey: Bool = false) {
