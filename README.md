@@ -4,7 +4,7 @@
 
 当前版本：**v0.9.5**（本地/待验收版本以仓库 tag 为准）
 
-![首页](docs/evidence/home-favorites-v095.png)
+![首页](docs/evidence/home-favorites-v095b.png)
 ![节目页](docs/evidence/show-v090b.png)
 ![播放页](docs/evidence/player-light-v091b.png)
 ![离线页](docs/evidence/offline-state-v093.png)
@@ -33,9 +33,11 @@
 
 ### 句子收藏（v0.9.5）
 - 播放页右侧台本每句旁有星标；点击收藏/取消收藏；
-- 首页「收藏句子」区域展示最近收藏，「收藏句子」卡片进入完整列表；
-- 点收藏句子 → 打开对应视频并**跳到该句开头开始播放**（按视频时间轴跳转，不依赖原句索引）；
-- 收藏保存在 `Documents/favorites.json`；列表支持删除；
+- 首页不展开具体收藏句子，只保留「收藏句子」卡片（封面用最近收藏剧集图，显示句数）；点卡片进入完整收藏列表；
+- 收藏列表每句显示**对应剧集缩略图** + 英文/中文 + 剧集编号；支持删除；
+- 点收藏句子 → 打开对应视频并**跳到该句开头播放**；
+- 收藏跳转首次播完目标句后，自动暂停并**回到该句句首**（而不是停在句尾），连续两句收藏会分别停在各自句首（MP4 / MKV 均支持）；
+- 收藏保存在 `Documents/favorites.json`；
 - 原「收藏文件夹」仍在「家长 → 原始文件浏览」里。
 
 ### 录音跟读
@@ -56,7 +58,7 @@
 - 本地视频导入（mp4/mov + 同名 srt）；本地视频/录音/收藏均保存在 App 沙盒；
 - 家长入口：称呼、本地视频、词汇工坊、原始文件浏览、SMB/AI/快捷键、版本信息；
 - 统一浅色主题：首页、节目页、设置、家长、播放页顶栏/台本；视频画布保持黑色；
-- App 图标：珊瑚橙底 + 小影播放/影子标记（Assets.xcassets/AppIcon；已真机桌面确认，截图 `docs/evidence/home-screen-icon-v095.png`）。
+- App 图标：珊瑚橙底 + 小影播放/影子标记（Assets.xcassets/AppIcon；已真机桌面确认，截图 `docs/evidence/home-screen-icon-v095b.png`）。
 
 ### 稳定性 / 异常处理
 - `NWPathMonitor`：LAN 不可用（无 WiFi/有线，仅蜂窝也算离线）时立即显示「现在没有网络」，不尝试 SMB；可看本地视频；网络恢复自动重试；
@@ -132,7 +134,7 @@ xcrun devicectl device process launch --device <UDID> \
 
 - MKV 自动暂停：Bluey S1E01（外挂/内嵌）12/12、S1E02 12/12、S1E03 12/12；S3E01 4K 重测 12/12；`next` 20 次 0 MISMATCH；
 - 录音：四句分别存为 `line-42/45/48/50.m4a`，回放日志逐句匹配；串句问题修复见 `docs/ISSUES.md` I-007；
-- 收藏句子：首页展示、点开跳转目标时间（MP4 `target=321.80` → 自动暂停 `end=327.64`；VLC `initial pending idx=2 target=7.47` → `autopause line=2 end=17.87`）；
+- 收藏句子：连续两句（5:33 / 5:36）分别跳到各自句首并回到句首暂停（`MP4 autopause favorite line=51 rewind=333.10`、`line=52 rewind=336.30`）；VLC `initial pending idx=2 target=7.47` → `autopause favorite line=2 rewind=7.49`，时间显示 7.5s；
 - 离线/看门狗：强制离线立即降级；不可达 12 秒超时；后台切换进程存活；崩溃根因见 `docs/ISSUES.md` I-008（0x8BADF00D，AMSMB2 同步析构）。
 
 ## 已知问题 / 待验证

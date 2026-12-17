@@ -53,6 +53,8 @@ final class PlayerViewModel: ObservableObject {
     private var resumeApplied = false
     private var pendingNavigationIndex: Int?
     private var pendingSeekTarget: Double?
+    /// 收藏跳转的目标句：首次播完后回到句首暂停，避免连续两句收藏都停在同一个句尾/句首位置。
+    private var favoriteJumpLineIndex: Int?
     @Published var translating = false
     @Published var translationMessage: String?
     @Published var translationError: String?
@@ -204,6 +206,7 @@ final class PlayerViewModel: ObservableObject {
 
     func seek(to line: SubtitleLine) {
         awaitingReplay = false
+        favoriteJumpLineIndex = nil
         if let target = lines.firstIndex(where: { $0.id == line.id }) {
             currentIndex = target
             pendingNavigationIndex = target
@@ -385,6 +388,7 @@ final class PlayerViewModel: ObservableObject {
             pendingNavigationIndex = idx
             pendingSeekTarget = target
             currentIndex = idx
+            if item.initialSeekTime != nil { favoriteJumpLineIndex = idx }
             Diagnostics.log("prepareResume pending idx=\(idx) start=\(String(format: "%.2f", lines[idx].start)) end=\(String(format: "%.2f", lines[idx].end))")
         }
         // 起播前等 AVPlayerItem 可用，否则 seek 会被吞掉。
@@ -450,6 +454,23 @@ final class PlayerViewModel: ObservableObject {
         )
     }
 
+    /// 收藏跳转首次播完后，精确回到目标句句首（+20ms 避免落在句首前导致高亮回退到上一句）。
+    private func rewindToFavoriteStart(_ index: Int) {
+        guard index >= 0, index < lines.count else { return }
+        let start = max(0, lines[index].start + subtitleOffset + 0.02)
+        currentIndex = index
+        isSeeking = true
+        player.seek(
+            to: CMTime(seconds: start, preferredTimescale: 600),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.isSeeking = false
+            }
+        }
+    }
+
     private func configureAudioSession() {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .moviePlayback, options: [])
@@ -471,8 +492,10 @@ final class PlayerViewModel: ObservableObject {
         if lines.isEmpty { return }
         if let pending = pendingNavigationIndex, pending >= 0, pending < lines.count {
             let target = pendingSeekTarget ?? (lines[pending].start + subtitleOffset)
-            // 必须到达或越过目标才算就绪；Seek 提前落点（如 321.47 vs 321.80）时继续等，避免把当前句算回上一句。
-            if seconds >= target - 0.05, seconds <= target + 0.75 {
+            // 必须越过目标 30ms 才算就绪：AVPlayer 会落在目标前 0.01~0.3s，
+            // 且到达目标后可能回抖 0.01s；提前清除会把该帧算回上一句并触发上一句自动暂停
+            // （连续两句收藏会停在同一位置）。
+            if seconds >= target + 0.03, seconds <= target + 0.75 {
                 Diagnostics.log("pending cleared target=\(pending) seconds=\(String(format: "%.2f", seconds)) current=\(currentIndex)")
                 pendingNavigationIndex = nil
                 pendingSeekTarget = nil
@@ -502,17 +525,25 @@ final class PlayerViewModel: ObservableObject {
            previousIndex >= 0, previousIndex < lines.count,
            subtitleTime >= lines[previousIndex].end - 0.06 {
             let end = lines[previousIndex].end + subtitleOffset
+            let start = lines[previousIndex].start + subtitleOffset
+            let rewindToStart = favoriteJumpLineIndex == previousIndex
             player.pause()
-            if seconds > end + 0.05 {
-                player.seek(
-                    to: CMTime(seconds: max(0, end), preferredTimescale: 600),
-                    toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
-                    toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
-                )
-            }
             currentIndex = previousIndex
             awaitingReplay = true
-            Diagnostics.log("MP4 autopause line=\(previousIndex) end=\(String(format: "%.2f", end)) seconds=\(String(format: "%.2f", seconds))")
+            if rewindToStart {
+                favoriteJumpLineIndex = nil
+                rewindToFavoriteStart(previousIndex)
+                Diagnostics.log("MP4 autopause favorite line=\(previousIndex) rewind=\(String(format: "%.2f", start + 0.02)) seconds=\(String(format: "%.2f", seconds))")
+            } else {
+                if seconds > end + 0.05 {
+                    player.seek(
+                        to: CMTime(seconds: max(0, end), preferredTimescale: 600),
+                        toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
+                        toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
+                    )
+                }
+                Diagnostics.log("MP4 autopause line=\(previousIndex) end=\(String(format: "%.2f", end)) seconds=\(String(format: "%.2f", seconds))")
+            }
             return
         }
         if subtitleTime < (lines.first?.start ?? 0) {
@@ -541,8 +572,17 @@ final class PlayerViewModel: ObservableObject {
             )
         case .autoPause:
             guard !awaitingReplay else { return }
+            let rewindToStart = favoriteJumpLineIndex == index
             player.pause()
             awaitingReplay = true
+            if rewindToStart {
+                let start = lines[index].start + subtitleOffset
+                favoriteJumpLineIndex = nil
+                rewindToFavoriteStart(index)
+                Diagnostics.log("MP4 autopause favorite tail line=\(index) rewind=\(String(format: "%.2f", start + 0.02))")
+            } else {
+                Diagnostics.log("MP4 autopause tail line=\(index)")
+            }
         }
     }
 }

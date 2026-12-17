@@ -6,6 +6,8 @@ struct FavoritesView: View {
     @ObservedObject private var favorites = FavoriteSentenceStore.shared
     @Environment(\.dismiss) private var dismiss
     @StateObject private var launcher = PlaybackLauncher()
+    @StateObject private var thumbnails = ThumbnailStore()
+    @State private var autoOpened = false
 
     var body: some View {
         NavigationStack {
@@ -47,7 +49,29 @@ struct FavoritesView: View {
             } message: {
                 Text(launcher.error ?? "")
             }
+            .task {
+                // 收藏列表需要剧集缩略图；顺便复用这个 SMB 客户端给后续打开视频。
+                do {
+                    let client = try await launcher.ensureClient(settings: settings)
+                    thumbnails.bind(client: client)
+                    // 子视图的 RemoteThumbnail.task 可能早于 bind 执行并提前返回；绑定后主动补载。
+                    for favorite in favorites.items {
+                        await thumbnails.load(favorite.thumbPath)
+                    }
+                } catch {
+                    Diagnostics.log("favorites thumbnails client failed: \(error.localizedDescription)")
+                }
+                let env = ProcessInfo.processInfo.environment
+                if env["SMR_AUTOOPEN_IN_FAVORITES"] == "1", !autoOpened,
+                   let raw = env["SMR_AUTOOPEN_FAVORITE_INDEX"], let index = Int(raw),
+                   favorites.items.indices.contains(index) {
+                    autoOpened = true
+                    Diagnostics.log("favorites auto open index=\(index) start=\(String(format: "%.2f", favorites.items[index].start))")
+                    await launcher.open(favorites.items[index], settings: settings)
+                }
+            }
         }
+        .environmentObject(thumbnails)
     }
 
     private var emptyState: some View {
@@ -73,39 +97,55 @@ struct FavoritesView: View {
             Button {
                 Task { await launcher.open(favorite, settings: settings) }
             } label: {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .top, spacing: 9) {
-                        Image(systemName: "star.fill")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Palette.amber)
-                            .padding(.top, 2)
-                        Text(favorite.en)
-                            .font(.system(size: 15, weight: .medium, design: .serif))
-                            .foregroundStyle(Palette.ink)
-                            .multilineTextAlignment(.leading)
+                HStack(alignment: .top, spacing: 13) {
+                    RemoteThumbnail(path: favorite.thumbPath, seed: favorite.mediaTitle, symbol: "play.rectangle.fill")
+                        .frame(width: 152, height: 90)
+                        .clipped()
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundStyle(.white, Palette.coral)
+                                .padding(5)
+                        }
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Palette.amber)
+                                .padding(.top, 2)
+                            Text(favorite.en)
+                                .font(.system(size: 15, weight: .medium, design: .serif))
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(3)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 0)
+                        }
+                        if let cn = favorite.cn, !cn.isEmpty {
+                            Text(cn)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Palette.muted)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                        }
                         Spacer(minLength: 0)
+                        HStack(spacing: 6) {
+                            Text(favorite.meta)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Palette.muted)
+                                .lineLimit(1)
+                            Spacer()
+                            Text("从这句开始播放")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(Palette.coralDeep)
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(Palette.coral)
+                        }
                     }
-                    if let cn = favorite.cn, !cn.isEmpty {
-                        Text(cn)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Palette.muted)
-                            .multilineTextAlignment(.leading)
-                    }
-                    HStack(spacing: 6) {
-                        Text(favorite.meta)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Palette.muted)
-                            .lineLimit(1)
-                        Spacer()
-                        Text("从这句开始播放")
-                            .font(.system(size: 10.5, weight: .bold))
-                            .foregroundStyle(Palette.coralDeep)
-                        Image(systemName: "play.circle.fill")
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(Palette.coral)
-                    }
+                    .frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
                 }
-                .padding(14)
+                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .cardSurface(cornerRadius: 18)
             }

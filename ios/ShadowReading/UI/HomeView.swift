@@ -196,10 +196,15 @@ struct HomeView: View {
             if ProcessInfo.processInfo.environment["SMR_DEBUG_FAVORITES"] == "1", !showFavorites {
                 showFavorites = true
             }
-            if ProcessInfo.processInfo.environment["SMR_AUTOOPEN_FAVORITE"] == "1", !autoFavoriteOpened, let first = favorites.items.first {
-                autoFavoriteOpened = true
-                Diagnostics.log("auto open favorite id=\(first.id) start=\(String(format: "%.2f", first.start))")
-                await launcher.open(first, settings: settings)
+            let env = ProcessInfo.processInfo.environment
+            if env["SMR_AUTOOPEN_FAVORITE"] == "1", !autoFavoriteOpened {
+                let index = Int(env["SMR_AUTOOPEN_FAVORITE_INDEX"] ?? "0") ?? 0
+                if favorites.items.indices.contains(index) {
+                    autoFavoriteOpened = true
+                    let pick = favorites.items[index]
+                    Diagnostics.log("auto open favorite index=\(index) id=\(pick.id) start=\(String(format: "%.2f", pick.start))")
+                    await launcher.open(pick, settings: settings)
+                }
             }
         } catch {
             watchdog.cancel()
@@ -289,13 +294,6 @@ struct HomeView: View {
                 .id("shows")
 
             showGrid(data, wide: wide)
-
-            if !favorites.items.isEmpty {
-                SectionHeader(title: "收藏句子", actionTitle: "查看全部", action: { showFavorites = true })
-                    .padding(.top, 20)
-                    .padding(.bottom, 10)
-                favoriteGrid(Array(favorites.items.prefix(4)), wide: wide)
-            }
 
             if !data.recents.isEmpty {
                 SectionHeader(
@@ -685,9 +683,16 @@ struct HomeView: View {
 
     private func favoriteCard(_ data: HomeData) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            FallbackCover(seed: "favorite", symbol: "star.fill", showsSymbol: true)
-                .frame(height: 88)
-                .frame(maxWidth: .infinity)
+            Group {
+                if let latest = favorites.items.first {
+                    RemoteThumbnail(path: latest.thumbPath, seed: latest.mediaTitle, symbol: "star.fill")
+                } else {
+                    FallbackCover(seed: "favorite", symbol: "star.fill", showsSymbol: true)
+                }
+            }
+            .frame(height: 88)
+            .frame(maxWidth: .infinity)
+            .clipped()
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("收藏句子")
@@ -703,57 +708,6 @@ struct HomeView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
         }
-        .cardSurface(cornerRadius: 18)
-    }
-
-    private func favoriteGrid(_ items: [FavoriteSentence], wide: Bool) -> some View {
-        let columns = [GridItem(.adaptive(minimum: wide ? 250 : 200), spacing: 14)]
-        return LazyVGrid(columns: columns, spacing: 14) {
-            ForEach(items) { favorite in
-                Button {
-                    Task { await launcher.open(favorite, settings: settings) }
-                } label: {
-                    favoriteSentenceCard(favorite)
-                }
-                .buttonStyle(PressableCardStyle())
-            }
-        }
-    }
-
-    private func favoriteSentenceCard(_ favorite: FavoriteSentence) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 9) {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.amber)
-                    .padding(.top, 2)
-                Text(favorite.en)
-                    .font(.system(size: 14, weight: .medium, design: .serif))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-            }
-            if let cn = favorite.cn, !cn.isEmpty {
-                Text(cn)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Palette.muted)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 0)
-            HStack(spacing: 6) {
-                Text(favorite.meta)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(Palette.muted)
-                    .lineLimit(1)
-                Spacer()
-                Image(systemName: "play.circle.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Palette.coral)
-            }
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 124, alignment: .topLeading)
         .cardSurface(cornerRadius: 18)
     }
 
