@@ -1,67 +1,154 @@
-import AVFoundation
-import AVKit
 import SwiftUI
+import MobileVLCKit
 import Translation
 
 @MainActor
-final class PlayerViewModel: ObservableObject {
+final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     let item: PlaybackItem
-    let player: AVPlayer
+    let player = VLCMediaPlayer()
+    /// 引擎无关的学习会话：自动暂停、pending/grace、跳句、收藏回句首、续播都只由它决定。
+    private let session = PlaybackSession()
     private let client: SMBClient?
-    private var timeObserver: Any?
 
     @Published var lines: [SubtitleLine] = []
     @Published var vocabulary: [VocabEntry] = []
-    @Published var currentIndex: Int = -1
+    @Published var currentIndex = -1
     @Published var currentTime: Double = 0
-    @Published var mode: PlaybackMode = .autoPause
-    @Published var showEnglish = true
-    @Published var showChinese = true
-    @Published var subtitlesHidden = false
-    @Published var awaitingReplay = false
-    @Published var error: String?
-    @Published var isPlaying = false
-    @Published var isSeeking = false
     @Published var duration: Double = 0
-    @Published var playbackRate: Float = 1.0
-    @Published var subtitleOffset: Double = 0
+    @Published var isPlaying = false
+    @Published var rate: Float = 1.0
     @Published var resumedFrom: Double?
-    private let history = PlaybackHistoryStore.shared
-    private var lastHistorySave: Double = 0
-    private var resumeApplied = false
-    private var pendingNavigationIndex: Int?
-    private var pendingSeekTarget: Double?
-    /// 收藏跳转的目标句：首次播完后回到句首暂停，避免连续两句收藏都停在同一个句尾/句首位置。
-    private var favoriteJumpLineIndex: Int?
+    @Published var error: String?
+    @Published var extractionStatus: String?
     @Published var translating = false
     @Published var translationMessage: String?
     @Published var translationError: String?
+    @Published var showEnglish = true
+    @Published var showChinese = true
+    @Published var subtitlesHidden = false
+    @Published var subtitleOffset: Double = 0 {
+        didSet { session.setSubtitleOffset(subtitleOffset) }
+    }
+    @Published var awaitingReplay = false
+    @Published var mode: PlaybackMode = .autoPause {
+        didSet { session.setMode(mode) }
+    }
+
+    private let history = PlaybackHistoryStore.shared
+    private var lastSave: Double = 0
+    private var restored = false
+    private var extracting = false
+    private var started = false
+    /// 收藏回句首后 VLC 的 player.time 在暂停状态下可能仍回传旧值；用该时间锁住 UI 显示，直到用户操作。
+    private var pausedRewindTime: Double?
+    /// 首次定位目标（收藏/历史）；等播放真正开始（首次时间回调）后再 Seek，
+    /// 避免 SMB MP4 起播未就绪时 player.time 被吞导致卡在 0.0s。
+    private var pendingInitialTarget: Double?
+    private var pollTimer: Timer?
+    private var stressTask: Task<Void, Never>?
+    private let lineBoundaryTolerance: Double = 0.06
+
+    private var pendingNavigationIndex: Int? { session.pendingNavigationIndex }
+    private var favoriteJumpLineIndex: Int? { session.favoriteJumpLineIndex }
+
+    private func nowRef() -> TimeInterval {
+        Date().timeIntervalSinceReferenceDate
+    }
+
+    /// 把 Session 的状态同步给 SwiftUI（lines 由模型持有，避免覆盖翻译后的中文）。
+    private func syncFromSession() {
+        currentIndex = session.currentIndex
+        isPlaying = session.isPlaying
+        awaitingReplay = session.awaitingReplay
+        if pausedRewindTime == nil {
+            currentTime = session.currentTime
+        }
+    }
+
+    /// 执行 Session 产出的动作；VLC 的暂停态 Seek 特殊处理留在适配层。
+    private func apply(_ actions: [PlaybackAction]) {
+        var pausedJustNow = false
+        for action in actions {
+            switch action {
+            case .pause:
+                player.pause()
+                pausedJustNow = true
+            case .play:
+                player.play()
+                player.rate = rate
+            case .seek(let time, _):
+                if pausedJustNow, session.awaitingReplay, time < currentTime - 0.2 {
+                    // 收藏回句首：VLC pause 后立刻设置时间会被覆盖，延迟到暂停稳定后精确 Seek。
+                    rewindAfterPause(to: time)
+                } else {
+                    rawSeek(to: time)
+                }
+            case .setAwaitingReplay:
+                break
+            case .log(let message):
+                Diagnostics.log(message)
+            }
+        }
+        syncFromSession()
+    }
 
     init(item: PlaybackItem, client: SMBClient?) {
         self.item = item
         self.client = client
-        self.player = AVPlayer(url: item.streamURL)
-        self.playbackRate = {
-            let saved = UserDefaults.standard.double(forKey: "playback.rate")
-            return saved > 0 ? Float(saved) : 1.0
-        }()
-        self.subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
-        player.automaticallyWaitsToMinimizeStalling = true
-        player.actionAtItemEnd = .pause
-        configureAudioSession()
-        timeObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.1, preferredTimescale: 600),
-            queue: .main
-        ) { [weak self] time in
-            Task { @MainActor in
-                self?.tick(seconds: time.seconds)
-            }
-        }
+        super.init()
+        let saved = UserDefaults.standard.double(forKey: "playback.rate")
+        rate = saved > 0 ? Float(saved) : 1.0
     }
 
-    deinit {
-        if let timeObserver {
-            player.removeTimeObserver(timeObserver)
+    /// 只执行一次：避免 SwiftUI 反复 init 时创建多个 VLC 播放器/提取任务。
+    func start() {
+        guard !started else { return }
+        started = true
+        let media = VLCMedia(url: item.streamURL)
+        media.addOption(":network-caching=1500")
+        player.media = media
+        player.delegate = self
+        if item.initialSeekTime == nil,
+           ProcessInfo.processInfo.environment["SMR_IGNORE_HISTORY"] != "1",
+           let record = history.record(for: item.videoPath), record.position > 5 {
+            resumedFrom = record.position
+        }
+        subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
+        subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
+        // VLCKit 3.x（3.7.2/3.7.3/3.7.5 均复现）：本地文件全新起播且无历史/无初始 Seek 时，
+        // 若在 fullScreenCover 转场完成前创建 vout，libvlc 的 OpenGLES vout 可能创建失败（hasVideoOut=false）
+        // 且不会自动重试，画面一直黑到下次 Seek。这里让本地全新起播等转场结束再 play；不涉及 Seek/自动暂停逻辑。
+        // SMB 有 1.5s 网络缓存、续播/收藏跳转有初始 Seek，均不需要该延迟。
+        let delayLocalFreshStart = item.streamURL.isFileURL
+            && item.initialSeekTime == nil
+            && resumedFrom == nil
+            && ProcessInfo.processInfo.environment["SMR_VLC_NO_START_DELAY"] != "1"
+        if delayLocalFreshStart {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self else { return }
+                Diagnostics.log("VLC delayed start (local fresh)")
+                self.player.play()
+                self.player.rate = self.rate
+            }
+        } else {
+            player.play()
+            player.rate = rate
+        }
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.pollTime() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pollTimer = timer
+        Diagnostics.log("VLC start \(item.title) size=\(item.size)")
+        startStressIfRequested()
+        pendingInitialTarget = item.initialSeekTime ?? resumedFrom
+        if let cached = loadCachedSubtitleLines() {
+            applyExtractedLines(cached)
+        } else {
+            Task {
+                if await loadSidecarSubtitleIfAvailable() { return }
+                await extractEmbeddedSubtitles()
+            }
         }
     }
 
@@ -70,7 +157,7 @@ final class PlayerViewModel: ObservableObject {
         return lines[currentIndex]
     }
 
-    /// 录音目标句：严格以当前高亮句为准（拖动/点句/下一句/自动暂停都会同步 currentIndex）。
+    /// 录音目标句：严格以当前高亮句为准（Seek/点句/自动暂停都会同步 currentIndex）。
     /// 只有 currentIndex 无效时才按时间兜底，避免用滞后的 currentTime 把目标算回旧句。
     func recordingLineIndex() -> Int {
         guard !lines.isEmpty else { return 0 }
@@ -79,86 +166,94 @@ final class PlayerViewModel: ObservableObject {
         return lines.lastIndex(where: { $0.start <= t + 0.06 }) ?? 0
     }
 
-    func load() async {
-        do {
-            let data: Data
-            if let localSubtitleURL = item.localSubtitleURL {
-                data = try Data(contentsOf: localSubtitleURL)
-            } else if let subtitlePath = item.subtitlePath, let client {
-                data = try await client.read(path: subtitlePath)
-            } else {
-                error = "没有找到同名字幕（.srt）"
-                return
-            }
-            guard let text = String(data: data, encoding: .utf8)
-                ?? String(data: data, encoding: .isoLatin1) else {
-                error = "字幕不是可识别的文本编码"
-                return
-            }
-            lines = SubtitleSegmenter.merge(SharedSRT.parse(text))
-            error = lines.isEmpty ? "字幕解析结果为空" : nil
-            applyCachedTranslations()
-            vocabulary = SharedVocabulary.extract(from: lines)
-            persistVocabulary()
-        } catch {
-            self.error = "字幕加载失败：\(error.localizedDescription)"
-        }
-    }
-
-    func play() {
-        awaitingReplay = false
-        player.playImmediately(atRate: playbackRate)
+    func stop() {
+        guard started else { return }
+        pollTimer?.invalidate()
+        pollTimer = nil
+        stressTask?.cancel()
+        stressTask = nil
+        Diagnostics.log("VLC stop")
+        saveHistory(force: true)
+        player.stop()
+        player.drawable = nil
     }
 
     func togglePlay() {
-        if awaitingReplay {
-            replayCurrent()
-            return
-        }
-        if player.timeControlStatus == .playing {
+        pausedRewindTime = nil
+        if player.isPlaying {
             player.pause()
         } else {
-            player.playImmediately(atRate: playbackRate)
+            if awaitingReplay { replayCurrent() } else {
+                player.play()
+                player.rate = rate
+            }
         }
     }
 
-    func seek(toTime time: Double) {
-        awaitingReplay = false
-        pendingNavigationIndex = nil
-        pendingSeekTarget = nil
-        let t = time - subtitleOffset
-        if let idx = lines.lastIndex(where: { $0.start <= t + 0.06 }) {
-            currentIndex = idx
-        } else {
-            currentIndex = -1
-        }
-        isSeeking = true
-        player.seek(
-            to: CMTime(seconds: max(0, time), preferredTimescale: 600),
-            toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
-            toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
-        ) { [weak self] _ in
-            Task { @MainActor in self?.isSeeking = false }
+    func seek(to seconds: Double) {
+        pausedRewindTime = nil
+        let actions = session.seek(to: seconds, now: nowRef())
+        apply(actions)
+        syncFromSession()
+    }
+
+    private func rawSeek(to seconds: Double) {
+        player.time = VLCTime(int: Int32(max(0, seconds) * 1000))
+    }
+
+    /// VLC 在 pause() 后立刻设置 player.time 可能被暂停事件覆盖；等暂停稳定后再精确回句首。
+    private func rewindAfterPause(to seconds: Double) {
+        let target = max(0, seconds)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            guard let self, self.session.awaitingReplay else { return }
+            self.rawSeek(to: target)
+            // VLC 在暂停状态下 seek 后 player.time 可能仍回传旧值；先同步 UI 时间并锁住。
+            self.currentTime = target
+            self.pausedRewindTime = target
+            Diagnostics.log("favorite rewind applied time=\(String(format: "%.2f", target))")
         }
     }
 
-    func stop() {
-        saveHistory(force: true)
-        player.pause()
-        if let timeObserver {
-            player.removeTimeObserver(timeObserver)
-            self.timeObserver = nil
-        }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    func replayCurrent() {
+        guard !lines.isEmpty else { return }
+        pausedRewindTime = nil
+        Diagnostics.log("replay line=\(currentIndex)")
+        let actions = session.replayCurrent(now: nowRef())
+        apply(actions)
     }
 
-    func setMode(_ next: PlaybackMode) {
-        mode = next
-        awaitingReplay = false
+    func seekToLine(_ line: SubtitleLine) {
+        pausedRewindTime = nil
+        guard let target = lines.firstIndex(where: { $0.id == line.id }) else { return }
+        Diagnostics.log("seekToLine target=\(target) start=\(String(format: "%.2f", line.start))")
+        let actions = session.seekToLine(target, now: nowRef())
+        apply(actions)
     }
 
-    func toggleAutoPause() {
-        setMode(mode == .autoPause ? .continuous : .autoPause)
+    func jump(by offset: Int) {
+        guard !lines.isEmpty else { return }
+        pausedRewindTime = nil
+        Diagnostics.log("jump offset=\(offset)")
+        let actions = session.jump(by: offset, now: nowRef())
+        apply(actions)
+    }
+
+    func setRate(_ value: Float) {
+        rate = value
+        UserDefaults.standard.set(Double(value), forKey: "playback.rate")
+        player.rate = value
+    }
+
+    func cycleRate() {
+        let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+        let current = rates.firstIndex(where: { abs($0 - rate) < 0.01 }) ?? 2
+        setRate(rates[(current + 1) % rates.count])
+    }
+
+    func toggleMode() {
+        mode = mode == .autoPause ? .continuous : .autoPause
+        session.setAwaitingReplay(false)
+        syncFromSession()
     }
 
     func toggleEnglish() {
@@ -182,118 +277,256 @@ final class PlayerViewModel: ObservableObject {
         subtitlesHidden = false
     }
 
-    func seek(to line: SubtitleLine) {
-        awaitingReplay = false
-        favoriteJumpLineIndex = nil
-        if let target = lines.firstIndex(where: { $0.id == line.id }) {
-            currentIndex = target
-            pendingNavigationIndex = target
-            pendingSeekTarget = nil
+    func adjustSubtitleOffset(_ delta: Double) {
+        subtitleOffset = ((subtitleOffset + delta) * 10).rounded() / 10
+        UserDefaults.standard.set(subtitleOffset, forKey: "subtitle.offset.\(item.videoPath)")
+    }
+
+    func resetSubtitleOffset() {
+        subtitleOffset = 0
+        UserDefaults.standard.removeObject(forKey: "subtitle.offset.\(item.videoPath)")
+    }
+
+    func toggleSubtitles() {
+        if !lines.isEmpty {
+            subtitlesHidden.toggle()
+            return
         }
-        isSeeking = true
-        let target = CMTime(seconds: max(0, line.start + subtitleOffset + 0.01), preferredTimescale: 600)
-        player.seek(
-            to: target,
-            toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
-            toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.isSeeking = false
-                if let self { self.player.playImmediately(atRate: self.playbackRate) }
+        if player.currentVideoSubTitleIndex >= 0 {
+            player.currentVideoSubTitleIndex = -1
+        } else {
+            let indexes = (player.videoSubTitlesIndexes as? [NSNumber])?.map { $0.int32Value } ?? []
+            player.currentVideoSubTitleIndex = indexes.first(where: { $0 >= 0 }) ?? 0
+        }
+    }
+
+    func restart() {
+        resumedFrom = nil
+        pausedRewindTime = nil
+        let actions = session.seek(to: 0, now: nowRef())
+        apply(actions)
+        player.play()
+        player.rate = rate
+        syncFromSession()
+        Diagnostics.log("VLC open \(item.title) size=\(item.size)")
+    }
+
+    nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        Task { @MainActor [weak self] in self?.handleTimeChanged() }
+    }
+
+    nonisolated func mediaPlayerStateChanged(_ aNotification: Notification) {
+        Task { @MainActor [weak self] in self?.handleStateChanged() }
+    }
+
+    private func handleTimeChanged() {
+        pollTime()
+    }
+
+    private func handleStateChanged() {
+        isPlaying = player.isPlaying
+        if player.state == .error {
+            error = "VLC 播放失败（MKV/编码可能不受支持）"
+            Diagnostics.log("VLC error state")
+        }
+    }
+
+    private func applyInitialSeek(target: Double) {
+        guard !restored else { return }
+        restored = true
+        pendingInitialTarget = nil
+        let origin: PlaybackSeekOrigin = item.initialSeekTime != nil
+            ? .favorite(lineIndex: -1, start: target)
+            : .history(position: target)
+        let actions = session.begin(origin, now: nowRef())
+        apply(actions)
+        Diagnostics.log("initial seek applied target=\(String(format: "%.2f", target)) pending=\(session.pendingNavigationIndex.map(String.init) ?? "-") favorite=\(session.favoriteJumpLineIndex.map(String.init) ?? "-")")
+    }
+
+    private func extractEmbeddedSubtitles() async {
+        guard !extracting else { return }
+        let ext = (item.videoPath as NSString).pathExtension.lowercased()
+        guard ["mkv", "webm"].contains(ext) else {
+            Diagnostics.log("extract skip non-matroska ext=\(ext) item=\(item.title)")
+            return
+        }
+        extracting = true
+        Diagnostics.log("extract start \(item.title)")
+        extractionStatus = "提取内嵌字幕…"
+        defer { extracting = false }
+        do {
+            let data: Data
+            var temporaryFile: URL?
+            defer {
+                if let temporaryFile { try? FileManager.default.removeItem(at: temporaryFile) }
             }
+            if let client {
+                let total = item.size > 0 ? item.size : (try? await client.size(path: item.videoPath)) ?? 0
+                let temp = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("mkv-extract-\(UUID().uuidString).mkv")
+                FileManager.default.createFile(atPath: temp.path, contents: nil)
+                let handle = try FileHandle(forWritingTo: temp)
+                temporaryFile = temp
+                var offset: Int64 = 0
+                let chunkSize: Int64 = 8 * 1024 * 1024
+                while offset < total {
+                    let end = min(offset + chunkSize - 1, total - 1)
+                    let part = try await client.read(path: item.videoPath, range: offset..<(end + 1))
+                    if part.isEmpty { break }
+                    try handle.write(contentsOf: part)
+                    offset += Int64(part.count)
+                    extractionStatus = total > 0 ? "提取内嵌字幕 \(offset * 100 / total)%" : "提取内嵌字幕…"
+                }
+                try handle.close()
+                // 用文件映射解析，避免把 300MB 整段常驻内存；降低被系统杀掉的概率。
+                data = try Data(contentsOf: temp, options: .mappedIfSafe)
+            } else if item.streamURL.isFileURL {
+                data = try Data(contentsOf: item.streamURL, options: .mappedIfSafe)
+            } else {
+                extractionStatus = nil
+                return
+            }
+            Diagnostics.log("extract data ready bytes=\(data.count)")
+            let cues: [MKVCue] = await Task.detached(priority: .userInitiated) {
+                MKVSubtitleExtractor(data: data).extract()
+            }.value
+            Diagnostics.log("extract cues=\(cues.count)")
+            guard !cues.isEmpty else {
+                extractionStatus = "未找到可提取的文本字幕"
+                return
+            }
+            let extracted = cues.enumerated().map { index, cue in
+                SubtitleLine(
+                    id: index,
+                    start: cue.start,
+                    end: cue.end ?? cue.start + 2,
+                    en: cue.text,
+                    cn: nil
+                )
+            }
+            let srtText = makeSRT(extracted)
+            saveSubtitleCache(srtText)
+            await saveSubtitleBesideSource(srtText)
+            applyExtractedLines(extracted)
+            extractionStatus = nil
+        } catch {
+            extractionStatus = "字幕提取失败：\(error.localizedDescription)"
         }
     }
 
-    func replayCurrent() {
-        guard let line = currentLine ?? lines.first else { return }
-        seek(to: line)
+    private var subtitleCacheURL: URL? {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        guard let docs else { return nil }
+        let safe = item.videoPath.replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+        let name = "\(safe)-\(item.size).srt"
+        return docs.appendingPathComponent("SubtitleCache").appendingPathComponent(name)
     }
 
-    func jump(by offset: Int) {
-        guard !lines.isEmpty else { return }
-        let base = currentIndex < 0 ? 0 : currentIndex
-        let target = min(max(base + offset, 0), lines.count - 1)
-        seek(to: lines[target])
+    private func loadCachedSubtitleLines() -> [SubtitleLine]? {
+        guard let url = subtitleCacheURL,
+              let text = try? String(contentsOf: url, encoding: .utf8),
+              !text.isEmpty else { return nil }
+        let parsed = SubtitleSegmenter.merge(SharedSRT.parse(text))
+        return parsed.isEmpty ? nil : parsed
     }
 
-    /// 把之前缓存/双语字幕里的中文先补上。
+    private func saveSubtitleCache(_ srt: String) {
+        guard let url = subtitleCacheURL else { return }
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try srt.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            print("[SubtitleCache] save failed: \(error)")
+        }
+    }
+
+    /// 优先把提取出的 SRT 写回源文件目录；失败再退回本地缓存。
+    /// 优先读源目录里已有的字幕（包括上次提取后写回的 .embedded.srt）。
+    private func loadSidecarSubtitleIfAvailable() async -> Bool {
+        guard let path = item.subtitlePath else { return false }
+        do {
+            let data: Data
+            if let client {
+                data = try await client.read(path: path)
+            } else if item.streamURL.isFileURL {
+                data = try Data(contentsOf: URL(fileURLWithPath: path))
+            } else {
+                return false
+            }
+            guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return false }
+            let parsed = SubtitleSegmenter.merge(SharedSRT.parse(text))
+            guard !parsed.isEmpty else { return false }
+            applyExtractedLines(parsed)
+            extractionStatus = "已使用源目录字幕"
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func saveSubtitleBesideSource(_ srt: String) async {
+        let base = (item.videoPath as NSString).deletingPathExtension
+        let target = base + ".embedded.srt"
+        do {
+            if let client {
+                try await client.write(path: target, data: Data(srt.utf8))
+                extractionStatus = "字幕已保存到 NAS 源目录"
+            } else if item.streamURL.isFileURL {
+                try Data(srt.utf8).write(to: URL(fileURLWithPath: target), options: .atomic)
+                extractionStatus = "字幕已保存到本地源目录"
+            }
+        } catch {
+            extractionStatus = "源目录无写入权限，已保存到本地缓存"
+        }
+    }
+
     private func applyCachedTranslations() {
         for index in lines.indices {
             guard lines[index].cn?.isEmpty != false, !lines[index].en.isEmpty else { continue }
-            if let cached = TranslationCache.shared.get(
-                videoPath: item.videoPath,
-                provider: "apple",
-                target: "zh-Hans",
-                source: lines[index].en
-            ) {
+            if let cached = TranslationCache.shared.get(videoPath: item.videoPath, provider: "apple", target: "zh-Hans", source: lines[index].en) {
                 lines[index].cn = cached
                 continue
             }
-            if let cached = TranslationCache.shared.get(
-                videoPath: item.videoPath,
-                provider: "ai",
-                target: "zh-Hans",
-                source: lines[index].en
-            ) {
+            if let cached = TranslationCache.shared.get(videoPath: item.videoPath, provider: "ai", target: "zh-Hans", source: lines[index].en) {
                 lines[index].cn = cached
             }
         }
     }
 
-    /// Apple 本地翻译（iOS 18 Translation framework；首次需下载语言包）。
     func translateWithApple(_ session: TranslationSession) async {
-        guard !translating else { return }
+        guard !translating, !lines.isEmpty else { return }
         translating = true
         translationError = nil
         translationMessage = "准备本地翻译…"
         defer { translating = false }
         do {
             try await session.prepareTranslation()
-            let pending = lines.indices.filter {
-                lines[$0].cn?.isEmpty != false && !lines[$0].en.isEmpty
-            }
-            guard !pending.isEmpty else {
-                translationMessage = "字幕已有中文"
-                return
-            }
+            let pending = lines.indices.filter { lines[$0].cn?.isEmpty != false && !lines[$0].en.isEmpty }
+            guard !pending.isEmpty else { translationMessage = "字幕已有中文"; return }
             var done = 0
             for batch in pending.chunked(into: 20) {
-                let requests = batch.map { index in
-                    TranslationSession.Request(sourceText: lines[index].en, clientIdentifier: String(index))
-                }
+                let requests = batch.map { TranslationSession.Request(sourceText: lines[$0].en, clientIdentifier: String($0)) }
                 let responses = try await session.translations(from: requests)
                 for response in responses {
-                    guard let id = response.clientIdentifier.flatMap(Int.init),
-                          id >= 0, id < lines.count else { continue }
+                    guard let id = response.clientIdentifier.flatMap(Int.init), id >= 0, id < lines.count else { continue }
                     lines[id].cn = response.targetText
-                    TranslationCache.shared.set(
-                        videoPath: item.videoPath,
-                        provider: "apple",
-                        target: "zh-Hans",
-                        source: lines[id].en,
-                        translation: response.targetText
-                    )
+                    TranslationCache.shared.set(videoPath: item.videoPath, provider: "apple", target: "zh-Hans", source: lines[id].en, translation: response.targetText)
                 }
                 done += batch.count
                 translationMessage = "本地翻译 \(done)/\(pending.count)"
             }
             translationMessage = "本地翻译完成"
-            vocabulary = SharedVocabulary.extract(from: lines)
-            persistVocabulary()
+            refreshVocabulary()
         } catch {
             translationMessage = nil
             translationError = "本地翻译失败：\(error.localizedDescription)"
         }
     }
 
-    /// 可选 AI 翻译（OpenAI 兼容接口）。
     func translateWithAI(_ settings: SettingsStore) async {
-        guard !translating else { return }
-        let config = AITranslationConfig(
-            baseURL: settings.aiBaseURL,
-            model: settings.aiModel,
-            apiKey: settings.aiAPIKey
-        )
+        guard !translating, !lines.isEmpty else { return }
+        let config = AITranslationConfig(baseURL: settings.aiBaseURL, model: settings.aiModel, apiKey: settings.aiAPIKey)
         guard config.isUsable else {
             translationError = "请先在设置里填写 AI Base URL、模型和 API Key"
             return
@@ -303,125 +536,234 @@ final class PlayerViewModel: ObservableObject {
         translationMessage = "AI 翻译中…"
         defer { translating = false }
         do {
-            let pending = lines.indices.filter {
-                lines[$0].cn?.isEmpty != false && !lines[$0].en.isEmpty
-            }
-            guard !pending.isEmpty else {
-                translationMessage = "字幕已有中文"
-                return
-            }
-            let texts = pending.map { lines[$0].en }
-            let translated = try await OpenAITranslator().translate(lines: texts, config: config)
+            let pending = lines.indices.filter { lines[$0].cn?.isEmpty != false && !lines[$0].en.isEmpty }
+            guard !pending.isEmpty else { translationMessage = "字幕已有中文"; return }
+            let translated = try await OpenAITranslator().translate(lines: pending.map { lines[$0].en }, config: config)
             for (offset, index) in pending.enumerated() where offset < translated.count {
-                let text = translated[offset]
-                lines[index].cn = text
-                TranslationCache.shared.set(
-                    videoPath: item.videoPath,
-                    provider: "ai",
-                    target: "zh-Hans",
-                    source: lines[index].en,
-                    translation: text
-                )
+                lines[index].cn = translated[offset]
+                TranslationCache.shared.set(videoPath: item.videoPath, provider: "ai", target: "zh-Hans", source: lines[index].en, translation: translated[offset])
             }
             translationMessage = "AI 翻译完成"
-            vocabulary = SharedVocabulary.extract(from: lines)
-            persistVocabulary()
+            refreshVocabulary()
         } catch {
             translationMessage = nil
             translationError = error.localizedDescription
         }
     }
 
-    private func persistVocabulary() {
-        guard !vocabulary.isEmpty else { return }
-        VocabularyStore.shared.saveVideo(
-            videoID: item.videoPath,
-            title: item.title,
-            path: item.videoPath,
-            lines: lines,
-            vocabulary: vocabulary
-        )
+    private func refreshVocabulary() {
+        vocabulary = SharedVocabulary.extract(from: lines)
+        VocabularyStore.shared.saveVideo(videoID: item.videoPath, title: item.title, path: item.videoPath, lines: lines, vocabulary: vocabulary)
     }
 
-    func prepareResume() async {
-        guard !resumeApplied else { return }
-        resumeApplied = true
-        let target: Double?
-        if let initial = item.initialSeekTime {
-            // 收藏句子跳转：直接跳到该句开头，不显示“已从…继续”，也不走历史续播。
-            target = max(0, initial)
-            Diagnostics.log("prepareResume favorite target=\(String(format: "%.2f", initial))")
-        } else if let record = history.record(for: item.videoPath),
-                  record.position > 5,
-                  record.duration <= 0 || record.position < record.duration - 5 {
-            resumedFrom = record.position
-            target = record.position
-            Diagnostics.log("prepareResume history target=\(String(format: "%.2f", record.position))")
+    private func makeSRT(_ lines: [SubtitleLine]) -> String {
+        var output = ""
+        for (index, line) in lines.enumerated() {
+            output += "\(index + 1)\n\(srtTime(line.start)) --> \(srtTime(line.end))\n\(line.en)\n\n"
+        }
+        return output
+    }
+
+    private func srtTime(_ seconds: Double) -> String {
+        let total = max(0, Int(seconds * 1000))
+        let ms = total % 1000
+        let s = (total / 1000) % 60
+        let m = (total / 60000) % 60
+        let h = total / 3600000
+        return String(format: "%02d:%02d:%02d,%03d", h, m, s, ms)
+    }
+
+    private func applyExtractedLines(_ extracted: [SubtitleLine]) {
+        lines = SubtitleSegmenter.merge(extracted)
+        session.load(lines: lines)
+        applyCachedTranslations()
+        refreshVocabulary()
+        player.currentVideoSubTitleIndex = -1
+        let actions = session.tick(time: rawTime(), isPlaying: player.isPlaying, now: nowRef())
+        apply(actions)
+        syncFromSession()
+    }
+
+    // MARK: - 诊断压力测试（只记录，不改变跳转实现）
+
+    private func startStressIfRequested() {
+        guard ProcessInfo.processInfo.environment["SMR_NAV_STRESS"] == "1",
+              stressTask == nil else { return }
+        stressTask = Task { @MainActor [weak self] in
+            await self?.runNavigationStress()
+        }
+    }
+
+    private func stressLog(_ text: String) {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        guard let docs else { return }
+        let url = docs.appendingPathComponent("navigation-stress.log")
+        let formatter = ISO8601DateFormatter()
+        let line = "[\(formatter.string(from: Date()))] \(text)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        if FileManager.default.fileExists(atPath: url.path), let handle = try? FileHandle(forWritingTo: url) {
+            try? handle.seekToEnd()
+            try? handle.write(contentsOf: data)
+            try? handle.close()
         } else {
-            target = nil
+            try? data.write(to: url)
         }
-        guard let target else { return }
-        let subtitleTarget = target - subtitleOffset
-        if let idx = lines.lastIndex(where: { $0.start <= subtitleTarget + 0.06 }) {
-            pendingNavigationIndex = idx
-            pendingSeekTarget = target
-            currentIndex = idx
-            if item.initialSeekTime != nil { favoriteJumpLineIndex = idx }
-            Diagnostics.log("prepareResume pending idx=\(idx) start=\(String(format: "%.2f", lines[idx].start)) end=\(String(format: "%.2f", lines[idx].end))")
+    }
+
+    private func runNavigationStress() async {
+        while lines.isEmpty {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if Task.isCancelled { return }
         }
-        // 起播前等 AVPlayerItem 可用，否则 seek 会被吞掉。
-        if let asset = player.currentItem?.asset {
-            _ = try? await asset.load(.duration)
+        // 等播放器真正开始走时间，避免 time=0 时的首跳被误判为失败。
+        for _ in 0..<30 {
+            if player.isPlaying, rawTime() > 2.0 { break }
+            try? await Task.sleep(nanoseconds: 500_000_000)
         }
-        isSeeking = true
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            player.seek(
-                to: CMTime(seconds: target, preferredTimescale: 600),
-                toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600),
-                toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)
-            ) { _ in
-                continuation.resume()
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        let count = max(1, Int(ProcessInfo.processInfo.environment["SMR_NAV_STRESS_COUNT"] ?? "12") ?? 12)
+        let mode = ProcessInfo.processInfo.environment["SMR_NAV_STRESS_MODE"] ?? "mixed"
+        if mode == "autopause" {
+            await runAutoPauseStress(count: count)
+            return
+        }
+        let plan: [(String, Int)]
+        switch mode {
+        case "next":
+            plan = [("next", 1)]
+        case "prev":
+            plan = [("prev", -1)]
+        case "multi":
+            plan = [("next3", 3), ("next", 1), ("prev3", -3), ("prev", -1)]
+        default:
+            plan = [
+                ("next", 1), ("next", 1), ("next", 1), ("prev", -1),
+                ("next3", 3), ("next", 1), ("prev", -1), ("next", 1),
+                ("next", 1), ("prev", -1), ("next3", 3), ("next", 1),
+            ]
+        }
+        if mode == "next", currentIndex > 10, let first = lines.dropFirst().first {
+            // 从续播位置（可能接近片尾）回到开头，避免全被 clamp 到片尾。
+            seekToLine(first)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+        if mode == "prev" {
+            // 先往前推 10 句，避免在开头无法继续上一句。
+            for _ in 0..<10 {
+                jump(by: 1)
+                try? await Task.sleep(nanoseconds: 700_000_000)
             }
         }
-        isSeeking = false
-        player.playImmediately(atRate: playbackRate)
-    }
-
-    func restart() {
-        resumedFrom = nil
-        seek(toTime: 0)
-        player.playImmediately(atRate: playbackRate)
-    }
-
-    func setRate(_ rate: Float) {
-        playbackRate = rate
-        UserDefaults.standard.set(Double(rate), forKey: "playback.rate")
-        if player.timeControlStatus == .playing {
-            player.rate = rate
+        stressLog("BEGIN mode=\(mode) count=\(count) lines=\(lines.count)")
+        for index in 0..<count {
+            if Task.isCancelled { break }
+            let (name, delta) = plan[index % plan.count]
+            let base = currentIndex < 0 ? 0 : currentIndex
+            let target = min(max(base + delta, 0), lines.count - 1)
+            let beforeTime = rawTime()
+            stressLog("ACTION i=\(index) name=\(name) beforeIndex=\(currentIndex) target=\(target) beforeTime=\(fmt(beforeTime)) pending=\(pendingDescription()) playing=\(player.isPlaying) state=\(player.state.rawValue)")
+            jump(by: delta)
+            var lastDelay = 0.0
+            for delay in [0.0, 0.25, 0.5, 1.0, 2.0, 3.0] {
+                let wait = delay - lastDelay
+                if wait > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                }
+                lastDelay = delay
+                stressLog("SAMPLE i=\(index) delay=\(fmt(delay)) time=\(fmt(rawTime())) index=\(currentIndex) pending=\(pendingDescription()) awaiting=\(awaitingReplay) playing=\(player.isPlaying)")
+            }
+            let finalIndex = currentIndex
+            let finalTime = rawTime()
+            let targetStart = lines[target].start + subtitleOffset
+            if finalIndex != target || finalTime < targetStart - 2.0 {
+                stressLog("MISMATCH i=\(index) target=\(target) finalIndex=\(finalIndex) targetStart=\(fmt(targetStart)) finalTime=\(fmt(finalTime))")
+            }
+            try? await Task.sleep(nanoseconds: 300_000_000)
         }
+        stressLog("END")
     }
 
-    func cycleRate() {
-        let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
-        let current = rates.firstIndex(where: { abs($0 - playbackRate) < 0.01 }) ?? 2
-        setRate(rates[(current + 1) % rates.count])
+    /// 专门验证：跳到短句后，是否在该句句尾自动暂停（而不是跑到下一句才停）。
+    private func runAutoPauseStress(count: Int) async {
+        let candidates = lines.enumerated().filter { _, line in
+            let d = line.end - line.start
+            return d > 0.15 && d <= 1.3
+        }.sorted { ($0.element.end - $0.element.start) < ($1.element.end - $1.element.start) }
+        let selected = Array(candidates.prefix(count))
+        stressLog("BEGIN mode=autopause count=\(selected.count) lines=\(lines.count)")
+        for (i, pair) in selected.enumerated() {
+            let (index, line) = pair
+            let dur = line.end - line.start
+            stressLog("AUTOPAUSE i=\(i) target=\(index) start=\(fmt(line.start)) end=\(fmt(line.end)) dur=\(fmt(dur))")
+            seekToLine(line)
+            let deadline = Date().addingTimeInterval(dur + 5.0)
+            var ok = false
+            var lastSample = Date.distantPast
+            while Date() < deadline {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                if Date().timeIntervalSince(lastSample) >= 0.2 {
+                    lastSample = Date()
+                    let grace = session.navigationGraceRemaining.map { String(format: "%.2f", $0) } ?? "-"
+                    stressLog("AP_SAMPLE i=\(i) target=\(index) time=\(fmt(rawTime())) index=\(currentIndex) pending=\(pendingDescription()) awaiting=\(awaitingReplay) playing=\(player.isPlaying) grace=\(grace) last=\(fmt(session.lastSubtitleTimeValue ?? 0))")
+                }
+                if awaitingReplay, currentIndex == index { ok = true; break }
+                if Task.isCancelled { break }
+            }
+            stressLog("AUTOPAUSE_RESULT i=\(i) target=\(index) ok=\(ok) index=\(currentIndex) time=\(fmt(rawTime())) awaiting=\(awaitingReplay)")
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        stressLog("END")
     }
 
-    func adjustSubtitleOffset(_ delta: Double) {
-        let next = min(max(subtitleOffset + delta, -5), 5)
-        subtitleOffset = (next * 10).rounded() / 10
-        UserDefaults.standard.set(subtitleOffset, forKey: "subtitle.offset.\(item.videoPath)")
+    private func rawTime() -> Double {
+        (player.time.value?.doubleValue ?? 0) / 1000
     }
 
-    func resetSubtitleOffset() {
-        subtitleOffset = 0
-        UserDefaults.standard.removeObject(forKey: "subtitle.offset.\(item.videoPath)")
+    private func fmt(_ value: Double) -> String {
+        String(format: "%.3f", value)
     }
 
-    func saveHistory(force: Bool = false) {
+    private func pendingDescription() -> String {
+        if let pending = session.pendingNavigationIndex {
+            return "\(pending)"
+        }
+        return "-"
+    }
+
+    private func pollTime() {
+        guard started else { return }
+        let milliseconds = player.time.value?.doubleValue ?? 0
+        let time = milliseconds / 1000
+        guard time.isFinite, time >= 0 else { return }
+        if let length = player.media?.length.value?.doubleValue, length > 0 {
+            duration = length / 1000
+        }
+        if let locked = pausedRewindTime {
+            if awaitingReplay, !player.isPlaying {
+                if abs(currentTime - locked) > 0.001 { currentTime = locked }
+                return
+            }
+            pausedRewindTime = nil
+        }
+        if !restored, let target = pendingInitialTarget, time > 0.08 {
+            // 有外挂字幕时等 lines 加载完再 Seek（收藏回句首/历史 pending 需要句表）；
+            // 最多等到 2s，避免无字幕或加载慢时卡住。
+            let expectsSidecar = item.subtitlePath != nil || item.localSubtitleURL != nil
+            let waitingForLines = expectsSidecar && lines.isEmpty && time < 2.0
+            if !waitingForLines {
+                applyInitialSeek(target: target)
+            }
+        }
+        let actions = session.tick(time: time, isPlaying: player.isPlaying, now: nowRef())
+        apply(actions)
+        syncFromSession()
+        saveHistory()
+    }
+
+    private func saveHistory(force: Bool = false) {
         guard currentTime > 2, duration > 0 else { return }
-        if !force, currentTime - lastHistorySave < 5 { return }
-        lastHistorySave = currentTime
+        if !force, currentTime - lastSave < 5 { return }
+        lastSave = currentTime
         history.save(
             mediaID: item.videoPath,
             title: item.title,
@@ -431,156 +773,22 @@ final class PlayerViewModel: ObservableObject {
             duration: duration
         )
     }
-
-    /// 收藏跳转首次播完后，精确回到目标句句首（+20ms 避免落在句首前导致高亮回退到上一句）。
-    private func rewindToFavoriteStart(_ index: Int) {
-        guard index >= 0, index < lines.count else { return }
-        let start = max(0, lines[index].start + subtitleOffset + 0.02)
-        currentIndex = index
-        isSeeking = true
-        player.seek(
-            to: CMTime(seconds: start, preferredTimescale: 600),
-            toleranceBefore: .zero,
-            toleranceAfter: .zero
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.isSeeking = false
-            }
-        }
-    }
-
-    private func configureAudioSession() {
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .moviePlayback, options: [])
-        try? session.setActive(true)
-    }
-
-    private func tick(seconds: Double) {
-        guard seconds.isFinite else { return }
-        currentTime = seconds
-        isPlaying = player.timeControlStatus == .playing
-        if let itemDuration = player.currentItem?.duration.seconds, itemDuration.isFinite, itemDuration > 0 {
-            duration = itemDuration
-        }
-        // Seek 过程中不要用中间时间触发自动暂停/改句；等 Seek 完成再判断。
-        if isSeeking { return }
-        if player.timeControlStatus == .playing {
-            saveHistory()
-        }
-        if lines.isEmpty { return }
-        if let pending = pendingNavigationIndex, pending >= 0, pending < lines.count {
-            let target = pendingSeekTarget ?? (lines[pending].start + subtitleOffset)
-            // 必须越过目标 30ms 才算就绪：AVPlayer 会落在目标前 0.01~0.3s，
-            // 且到达目标后可能回抖 0.01s；提前清除会把该帧算回上一句并触发上一句自动暂停
-            // （连续两句收藏会停在同一位置）。
-            if seconds >= target + 0.03, seconds <= target + 0.75 {
-                Diagnostics.log("pending cleared target=\(pending) seconds=\(String(format: "%.2f", seconds)) current=\(currentIndex)")
-                pendingNavigationIndex = nil
-                pendingSeekTarget = nil
-                currentIndex = pending
-                return
-            } else if seconds > target + 0.75 {
-                // Seek 越过了目标较多：放弃 pending，按实际时间更新，避免自动暂停永久失效。
-                Diagnostics.log("pending overshoot target=\(pending) seconds=\(String(format: "%.2f", seconds))")
-                pendingNavigationIndex = nil
-                pendingSeekTarget = nil
-                let subtitleTime = seconds - subtitleOffset
-                if let idx = lines.lastIndex(where: { $0.start <= subtitleTime + 0.06 }) {
-                    currentIndex = idx
-                }
-                return
-            } else {
-                return
-            }
-        }
-        let subtitleTime = seconds - subtitleOffset
-        // 先检查「上一句」是否已经越过句尾；否则 VLC/AVPlayer 时间一跳，
-        // 当前句会先变成下一句，自动暂停就会漏掉上一句。
-        let previousIndex = currentIndex
-        if mode == .autoPause,
-           player.timeControlStatus == .playing,
-           !awaitingReplay,
-           previousIndex >= 0, previousIndex < lines.count,
-           subtitleTime >= lines[previousIndex].end - 0.06 {
-            let end = lines[previousIndex].end + subtitleOffset
-            let start = lines[previousIndex].start + subtitleOffset
-            let rewindToStart = favoriteJumpLineIndex == previousIndex
-            player.pause()
-            currentIndex = previousIndex
-            awaitingReplay = true
-            if rewindToStart {
-                favoriteJumpLineIndex = nil
-                rewindToFavoriteStart(previousIndex)
-                Diagnostics.log("MP4 autopause favorite line=\(previousIndex) rewind=\(String(format: "%.2f", start + 0.02)) seconds=\(String(format: "%.2f", seconds))")
-            } else {
-                if seconds > end + 0.05 {
-                    player.seek(
-                        to: CMTime(seconds: max(0, end), preferredTimescale: 600),
-                        toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
-                        toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
-                    )
-                }
-                Diagnostics.log("MP4 autopause line=\(previousIndex) end=\(String(format: "%.2f", end)) seconds=\(String(format: "%.2f", seconds))")
-            }
-            return
-        }
-        if subtitleTime < (lines.first?.start ?? 0) {
-            if currentIndex != -1 { currentIndex = -1 }
-            return
-        }
-        var index = lines.count - 1
-        for (offset, line) in lines.enumerated() where line.start <= subtitleTime {
-            index = offset
-        }
-        if index != currentIndex {
-            currentIndex = index
-            awaitingReplay = false
-        }
-        let line = lines[index]
-        guard line.end > line.start, subtitleTime >= line.end - 0.06 else { return }
-        guard player.timeControlStatus == .playing else { return }
-        switch mode {
-        case .continuous:
-            break
-        case .loopSentence:
-            player.seek(
-                to: CMTime(seconds: max(0, line.start + subtitleOffset + 0.01), preferredTimescale: 600),
-                toleranceBefore: .zero,
-                toleranceAfter: .zero
-            )
-        case .autoPause:
-            guard !awaitingReplay else { return }
-            let rewindToStart = favoriteJumpLineIndex == index
-            player.pause()
-            awaitingReplay = true
-            if rewindToStart {
-                let start = lines[index].start + subtitleOffset
-                favoriteJumpLineIndex = nil
-                rewindToFavoriteStart(index)
-                Diagnostics.log("MP4 autopause favorite tail line=\(index) rewind=\(String(format: "%.2f", start + 0.02))")
-            } else {
-                Diagnostics.log("MP4 autopause tail line=\(index)")
-            }
-        }
-    }
 }
 
-/// Phase 1 播放页：自动暂停 + 空格重播 + 一键关字幕 + 硬字幕遮挡条。
 struct PlayerScreen: View {
-    @StateObject private var model: PlayerViewModel
-    @ObservedObject private var settings: SettingsStore
-    @ObservedObject private var shortcutSettings = ShortcutSettings.shared
+    @StateObject private var model: VLCPlayerViewModel
+    @ObservedObject var settings: SettingsStore
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var shortcutSettings = ShortcutSettings.shared
     @State private var appleTranslationConfig: TranslationSession.Configuration?
-
+    @State private var showVocabulary = false
+    @State private var showMaskSettings = false
     @AppStorage("hardsubMask.enabled") private var maskEnabled = false
     @AppStorage("hardsubMask.x") private var maskX = 0.04
     @AppStorage("hardsubMask.y") private var maskY = 0.80
     @AppStorage("hardsubMask.w") private var maskWidth = 0.92
     @AppStorage("hardsubMask.h") private var maskHeight = 0.13
     @AppStorage("hardsubMask.opacity") private var maskOpacity = 1.0
-    @AppStorage("subtitles.hideTranscriptToo") private var hideTranscriptToo = false
-    @State private var showMaskSettings = false
     @State private var showTranscript = true
     @StateObject private var recorder = RecorderController()
     @ObservedObject private var favorites = FavoriteSentenceStore.shared
@@ -593,11 +801,10 @@ struct PlayerScreen: View {
             uniquingKeysWith: { first, second in first.date >= second.date ? first : second }
         )
     }
-    @State private var showVocabulary = false
 
-    init(item: PlaybackItem, client: SMBClient?, settings: SettingsStore) {
-        _model = StateObject(wrappedValue: PlayerViewModel(item: item, client: client))
-        _settings = ObservedObject(wrappedValue: settings)
+    init(item: PlaybackItem, settings: SettingsStore, client: SMBClient?) {
+        _model = StateObject(wrappedValue: VLCPlayerViewModel(item: item, client: client))
+        self.settings = settings
     }
 
     var body: some View {
@@ -605,7 +812,7 @@ struct PlayerScreen: View {
             header
             HStack(spacing: 0) {
                 videoPane
-                if showTranscript {
+                if showTranscript, !model.lines.isEmpty {
                     Divider().overlay(Palette.border)
                     TranscriptPane(
                         lines: model.lines,
@@ -614,7 +821,7 @@ struct PlayerScreen: View {
                         showChinese: model.showChinese,
                         onSeek: { line in
                             recorder.stopPlayback()
-                            model.seek(to: line)
+                            model.seekToLine(line)
                         },
                         onPrevious: { model.jump(by: -1) },
                         onNext: { model.jump(by: 1) },
@@ -651,7 +858,7 @@ struct PlayerScreen: View {
                     .previousSentence: { model.jump(by: -1) },
                     .nextSentence: { model.jump(by: 1) },
                     .repeatSentence: { model.replayCurrent() },
-                    .autoPause: { model.toggleAutoPause() },
+                    .autoPause: { model.toggleMode() },
                     .toggleEnglish: { model.toggleEnglish() },
                     .toggleChinese: { toggleChinese() },
                     .toggleBoth: { model.toggleBoth() },
@@ -670,22 +877,29 @@ struct PlayerScreen: View {
             )
             .frame(width: 0, height: 0)
         )
-        .sheet(isPresented: $showMaskSettings) {
-            maskSettingsSheet
+        .translationTask(appleTranslationConfig) { session in
+            await model.translateWithApple(session)
         }
         .sheet(isPresented: $showVocabulary) {
             VocabularySheet(entries: model.vocabulary, videoPath: model.item.videoPath)
         }
-        .translationTask(appleTranslationConfig) { session in
-            await model.translateWithApple(session)
+        .sheet(isPresented: $showMaskSettings) {
+            maskSettingsSheet
         }
         .task {
-            Diagnostics.log("engine AVPlayer item=\(model.item.title) path=\(model.item.videoPath)")
-            await model.load()
-            await model.prepareResume()
-            model.play()
+            if ProcessInfo.processInfo.environment["SMR_DEBUG_MASK"] == "1" {
+                maskEnabled = true
+            }
+            if ProcessInfo.processInfo.environment["SMR_RESET_MASK"] == "1" {
+                UserDefaults.standard.removeObject(forKey: "hardsubMask.enabled")
+                maskEnabled = false
+            }
+            model.start()
             if ProcessInfo.processInfo.environment["SMR_AUTOTRANSLATE"] == "1" {
-                startAppleTranslation()
+                appleTranslationConfig = TranslationSession.Configuration(
+                    source: Locale.Language(identifier: "en"),
+                    target: Locale.Language(identifier: "zh-Hans")
+                )
             }
         }
         .onAppear {
@@ -743,28 +957,26 @@ struct PlayerScreen: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Button {
-                dismiss()
-            } label: {
-                Label("返回", systemImage: "chevron.left")
-                    .labelStyle(.iconOnly)
-                    .font(.title3)
+            Button { dismiss() } label: {
+                Label("返回", systemImage: "chevron.left").labelStyle(.iconOnly).font(.title3)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.item.title)
-                    .font(.headline)
-                    .lineLimit(1)
+                Text(model.item.title).font(.headline).lineLimit(1)
                 HStack(spacing: 8) {
-                    Text(currentLineText)
+                    if model.lines.isEmpty {
+                        Text("字幕加载中…")
+                    } else {
+                        Text(model.currentLine.map { "第 \($0.id + 1) 句 / 共 \(model.lines.count) 句" } ?? "等待第一句 · \(model.lines.count) 句")
+                    }
                     Text("·")
                     Text(String(format: "%.1fs", model.currentTime))
                     if model.awaitingReplay {
-                        Text("· 已暂停，空格重播")
-                            .foregroundStyle(.orange)
+                        Text("· 已暂停，空格重播").foregroundStyle(.orange)
                     }
-                    if let message = model.translationMessage {
-                        Text("· \(message)").foregroundStyle(.teal)
-                    } else if let error = model.translationError {
+                    if let status = model.extractionStatus {
+                        Text("· \(status)").foregroundStyle(.teal)
+                    }
+                    if let error = model.error {
                         Text("· \(error)").foregroundStyle(.orange)
                     }
                 }
@@ -772,115 +984,42 @@ struct PlayerScreen: View {
                 .foregroundStyle(.secondary)
             }
             Spacer()
-            if let error = model.error {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .lineLimit(1)
+            Button { model.replayCurrent() } label: {
+                Image(systemName: "arrow.counterclockwise")
             }
-            Button {
-                model.replayCurrent()
-            } label: {
-                Label("重播", systemImage: "arrow.counterclockwise")
-                    .labelStyle(.iconOnly)
+            .help("重播当前句")
+            Button { model.toggleSubtitles() } label: {
+                Image(systemName: model.subtitlesHidden ? "eye.slash" : "eye")
             }
-            .help("重播当前句（空格）")
-
-            Menu {
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
-                    Button {
-                        model.setRate(Float(rate))
-                    } label: {
-                        if abs(model.playbackRate - Float(rate)) < 0.01 {
-                            Label(rateLabel(rate), systemImage: "checkmark")
-                        } else {
-                            Text(rateLabel(rate))
-                        }
-                    }
-                }
-                Divider()
-                Text("快捷键 p 循环倍速")
-            } label: {
-                Text(rateLabel(Double(model.playbackRate)))
-                    .font(.caption.monospacedDigit())
-            }
-
-            Menu {
-                Button("字幕提前 0.2s") { model.adjustSubtitleOffset(-0.2) }
-                Button("字幕延后 0.2s") { model.adjustSubtitleOffset(0.2) }
-                Button("恢复同步") { model.resetSubtitleOffset() }
-                Divider()
-                Text("当前偏移 \(String(format: "%+.1fs", model.subtitleOffset))")
-            } label: {
-                Text(String(format: "同步%+.1fs", model.subtitleOffset))
-                    .font(.caption.monospacedDigit())
-            }
-
-            Menu {
-                ForEach(PlaybackMode.allCases, id: \.self) { item in
-                    Button {
-                        model.setMode(item)
-                    } label: {
-                        if model.mode == item {
-                            Label(item.title, systemImage: "checkmark")
-                        } else {
-                            Label(item.title, systemImage: item.icon)
-                        }
-                    }
-                }
-            } label: {
-                Label(model.mode.title, systemImage: model.mode.icon)
-                    .font(.caption)
-            }
-            .menuOrder(.fixed)
-
-            Button {
-                model.subtitlesHidden.toggle()
-            } label: {
-                Label("一键关字幕", systemImage: model.subtitlesHidden ? "eye.slash" : "eye")
-                    .labelStyle(.iconOnly)
-            }
-            .help(model.subtitlesHidden ? "显示字幕" : "一键关闭字幕")
-
-            Button {
-                showVocabulary = true
-            } label: {
-                Label("词汇 \(model.vocabulary.count)", systemImage: "text.book.closed")
-                    .font(.caption)
-            }
-            .disabled(model.vocabulary.isEmpty)
-
+            .help("一键关字幕")
             Menu {
                 Button("Apple 本地翻译") {
                     startAppleTranslation()
                 }
-                Button("AI 翻译（设置里配置）") {
-                    Task { await model.translateWithAI(settings) }
-                }
+                Button("AI 翻译") { Task { await model.translateWithAI(settings) } }
                 if let message = model.translationMessage {
                     Text(message)
                 }
             } label: {
                 HStack(spacing: 4) {
-                    if model.translating {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: "character.bubble")
-                    }
+                    if model.translating { ProgressView().controlSize(.mini) } else { Image(systemName: "character.bubble") }
                     Text("翻译").font(.caption)
                 }
             }
             .disabled(model.translating)
 
-            if !showTranscript {
-                Button {
-                    showTranscript = true
-                } label: {
-                    Label("台本", systemImage: "sidebar.right")
-                        .font(.caption)
-                }
+            Menu {
+                Button("字幕提前 0.2s") { model.adjustSubtitleOffset(-0.2) }
+                Button("字幕延后 0.2s") { model.adjustSubtitleOffset(0.2) }
+                Button("恢复同步") { model.resetSubtitleOffset() }
+                Text("当前偏移 \(String(format: "%+.1fs", model.subtitleOffset))")
+            } label: {
+                Text(String(format: "同步%+.1fs", model.subtitleOffset)).font(.caption.monospacedDigit())
             }
-
+            Button { showVocabulary = true } label: {
+                Label("词汇 \(model.vocabulary.count)", systemImage: "text.book.closed").font(.caption)
+            }
+            .disabled(model.vocabulary.isEmpty)
             Menu {
                 Toggle("显示遮挡条", isOn: $maskEnabled)
                 Button("透明度 \(Int(maskOpacity * 100))%…") {
@@ -890,17 +1029,37 @@ struct PlayerScreen: View {
                     resetMask()
                 }
             } label: {
-                Label("挡条", systemImage: "rectangle.dashed")
-                    .font(.caption)
+                Label("挡条", systemImage: "rectangle.dashed").font(.caption)
             }
-
-            Button {
-                toggleChinese()
+            Menu {
+                ForEach(PlaybackMode.allCases, id: \.self) { item in
+                    Button {
+                        model.mode = item
+                    } label: {
+                        if model.mode == item {
+                            Label(item.title, systemImage: "checkmark")
+                        } else {
+                            Label(item.title, systemImage: item.icon)
+                        }
+                    }
+                }
             } label: {
-                Text(model.showChinese ? "中" : "EN")
-                    .font(.caption.bold())
-                    .frame(width: 28, height: 28)
-                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                Label(model.mode.title, systemImage: model.mode.icon).font(.caption)
+            }
+            Menu {
+                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { value in
+                    Button {
+                        model.setRate(Float(value))
+                    } label: {
+                        if abs(model.rate - Float(value)) < 0.01 {
+                            Label(rateLabel(Double(value)), systemImage: "checkmark")
+                        } else {
+                            Text(rateLabel(Double(value)))
+                        }
+                    }
+                }
+            } label: {
+                Text(rateLabel(Double(model.rate))).font(.caption.monospacedDigit())
             }
         }
         .padding(.horizontal, 20)
@@ -911,17 +1070,12 @@ struct PlayerScreen: View {
         }
     }
 
-    private var currentLineText: String {
-        if let line = model.currentLine {
-            return "第 \(line.id + 1) 句 / 共 \(model.lines.count) 句"
-        }
-        return model.lines.isEmpty ? "字幕加载中…" : "等待第一句 · \(model.lines.count) 句"
-    }
-
     private var videoPane: some View {
         ZStack(alignment: .bottom) {
             Color.black
-            PlayerLayerView(player: model.player)
+            VLCPlayerView(player: model.player) {
+                model.start()
+            }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture { model.togglePlay() }
@@ -945,20 +1099,10 @@ struct PlayerScreen: View {
                 }
             }
 
-            if !model.subtitlesHidden {
+            if !model.lines.isEmpty && !model.subtitlesHidden {
                 subtitleOverlay
                     .padding(.horizontal, 24)
                     .padding(.bottom, 96)
-            }
-
-            controlsOverlay
-
-            if model.isSeeking {
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(.orange)
-                    .padding(18)
-                    .background(.black.opacity(0.55), in: Circle())
             }
 
             RecordingBar(
@@ -971,13 +1115,12 @@ struct PlayerScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .padding(12)
 
-            if let resumed = model.resumedFrom, !model.isSeeking {
+            if let resumed = model.resumedFrom {
                 HStack(spacing: 10) {
                     Label("已从 \(formatTime(resumed)) 继续", systemImage: "clock.arrow.circlepath")
-                        .font(.caption)
                     Button("从头播放") { model.restart() }
-                        .font(.caption.bold())
                 }
+                .font(.caption)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background(.black.opacity(0.65), in: Capsule())
@@ -987,10 +1130,8 @@ struct PlayerScreen: View {
             }
 
             if model.awaitingReplay {
-                Button {
-                    model.replayCurrent()
-                } label: {
-                    Label("已暂停 · 空格/点这里重播本句", systemImage: "arrow.counterclockwise.circle.fill")
+                Button { model.replayCurrent() } label: {
+                    Label("已暂停 · 点这里重播本句", systemImage: "arrow.counterclockwise.circle.fill")
                         .font(.callout.weight(.semibold))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 9)
@@ -999,6 +1140,8 @@ struct PlayerScreen: View {
                 }
                 .padding(.bottom, 24)
             }
+
+            controls
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -1028,42 +1171,31 @@ struct PlayerScreen: View {
         }
     }
 
-    private var controlsOverlay: some View {
+    private var controls: some View {
         VStack {
             Spacer()
             HStack(spacing: 12) {
-                Button {
-                    model.togglePlay()
-                } label: {
+                Button { model.togglePlay() } label: {
                     Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
                         .font(.title3)
                         .frame(width: 34, height: 34)
                         .background(.black.opacity(0.55), in: Circle())
                 }
-                Text(formatTime(model.currentTime))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 46)
+                Text(formatTime(model.currentTime)).font(.caption.monospacedDigit()).frame(width: 46)
                 Slider(
                     value: Binding(
                         get: { min(model.currentTime, max(model.duration, 1)) },
-                        set: { model.seek(toTime: $0) }
+                        set: { model.seek(to: $0) }
                     ),
                     in: 0...max(model.duration, 1)
                 )
                 .tint(.orange)
-                Text(formatTime(model.duration))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 46)
+                Text(formatTime(model.duration)).font(.caption.monospacedDigit()).frame(width: 46)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(
-                LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
-            )
+            .background(LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom))
         }
-        .allowsHitTesting(true)
     }
 
 
@@ -1097,25 +1229,6 @@ struct PlayerScreen: View {
         .presentationDetents([.medium])
     }
 
-    private func toggleChinese() {
-        model.toggleChinese()
-        if model.showChinese, hasMissingChineseTranslation() {
-            startAppleTranslation()
-        }
-    }
-
-    private func hasMissingChineseTranslation() -> Bool {
-        model.lines.contains { ($0.cn?.isEmpty ?? true) && !$0.en.isEmpty }
-    }
-
-    private func startAppleTranslation() {
-        guard !model.translating else { return }
-        appleTranslationConfig = TranslationSession.Configuration(
-            source: Locale.Language(identifier: "en"),
-            target: Locale.Language(identifier: "zh-Hans")
-        )
-    }
-
     private func resetMask() {
         maskX = 0.04
         maskY = 0.80
@@ -1124,14 +1237,28 @@ struct PlayerScreen: View {
         maskOpacity = 1.0
     }
 
-    private func rateLabel(_ rate: Double) -> String {
-        if abs(rate - 1.0) < 0.01 { return "1×" }
-        return String(format: "%.2g×", rate)
+    private func toggleChinese() {
+        model.toggleChinese()
+        if model.showChinese, model.lines.contains(where: { ($0.cn?.isEmpty ?? true) && !$0.en.isEmpty }) {
+            startAppleTranslation()
+        }
+    }
+
+    private func startAppleTranslation() {
+        appleTranslationConfig = TranslationSession.Configuration(
+            source: Locale.Language(identifier: "en"),
+            target: Locale.Language(identifier: "zh-Hans")
+        )
     }
 
     private func formatTime(_ seconds: Double) -> String {
-        guard seconds.isFinite else { return "0:00" }
+        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
         let total = Int(seconds)
         return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
+    private func rateLabel(_ rate: Double) -> String {
+        if abs(rate - 1.0) < 0.01 { return "1×" }
+        return String(format: "%.2g×", rate)
     }
 }

@@ -1,6 +1,6 @@
 # 播放架构：从双内核迁到 VLC-only
 
-> 决策日期：2026-12-18。当前状态：Phase 1 完成、Phase 2 开关就绪、`PlaybackSession` 已实现并通过纯逻辑测试；Phase 3（统一 UI/Session）与 Phase 4（删除 AVPlayer）待 NAS/真机回归后实施。
+> 决策日期：2026-12-18。当前状态：Phase 1/2 完成；Phase 3 已实现并通过真机回归（`PlaybackSession` 接入 VLC、VLC 默认、单 `PlayerScreen`、AVPlayer 降级为 `LegacyAVPlayerScreen` 回退）；Phase 4（删除旧 AVPlayer 页）待用户验收后评估。
 
 ## 1. 背景与决策
 
@@ -96,8 +96,20 @@
     - SMB MKV 收藏跳转（Bluey 60.80s）：`initial pending idx=13` → `autopause favorite line=13 rewind=60.82`，正常回句首；
     - 证据：`docs/evidence/ab-smb-mp4-avplayer.png`、`ab-smb-mp4-vlc-fresh-s01e03.png`、`ab-smb-mp4-vlc-history.png`、`ab-smb-mp4-vlc-favorite.png`；
   - 待 NAS：4K HEVC、跳句/录音/翻译等全量交互回归（Phase 3 后统一跑）。
-- **Phase 3 统一 Session + 单播放器 UI**：`PlaybackSession` 已实现 + 76 条纯逻辑测试通过；尚未接入播放器 UI（待 A/B 通过后做）。
-- **Phase 4 删除 AVPlayer 路径**：待 Phase 3 全量回归后；回滚依赖 `v0.9.5` tag。
+- **Phase 3 统一 Session + 单播放器 UI**：✅ 已完成（2026-12-18）：
+  - `PlaybackSession` 接入 VLC 模型（`VLCPlayerViewModel`）：删除模型内手写 pending/自动暂停/收藏回句首状态；VLC 只执行 `PlaybackAction` 并回传时间；暂停态 `player.time` 回传旧值/暂停后 Seek 被覆盖等 VLC 特性仍封在适配层；
+  - 修复暂停态 tick bug：自动暂停后 `isPlaying=false` 时保持目标句高亮与 `awaitingReplay`（否则短句自动暂停会被边界容差滚到下一句）；压力测试从 2/3 失败 → 3/3 通过；
+  - 默认所有格式走 VLC（`PlaybackItem.needsVLC` 默认 true）；`SMR_PLAYBACK_ENGINE=avplayer` 回退到旧 AVPlayer 页；
+  - 主播放页统一为 `PlayerScreen`（原 VLC 页）：页头改浅色、补「挡条」菜单/拖动层/设置面板、模式菜单支持单句循环；旧 AVPlayer 页重命名为 `LegacyAVPlayerScreen` / `LegacyAVPlayerViewModel`；
+  - 真机回归（NAS/VPN + 本地）：
+    - 纯逻辑测试 78/78；UI 层仍有一份旧 AVPlayer 逻辑（回退用，不参与默认路径）；
+    - SMB MP4（S01E03）默认 VLC：全新/历史续播/收藏跳转（5:36→5:36 回句首）/自动暂停均正常；
+    - SMB MKV（Bluey）：自动暂停压力 3/3；`next` 跳句 6/6，0 MISMATCH；
+    - 本地全新 MP4（延迟 0.8s 规避 vout 失败）+ 挡条显示正常；AVPlayer 回退正常；
+    - 4K MKV（YP-4KU）可正常出画面；首次内嵌字幕提取仍慢（已知限制，autopause 需等待字幕/缓存）；
+    - VPN/虚拟局域网下首页与 NAS 加载正常（v0.9.6 热修已合并）。
+  - 待用户验收项：录音、翻译/词汇、挡条设置面板、4K 字幕提取完成后的自动暂停、长时播放/耗电；通过后进入 Phase 4。
+- **Phase 4 删除 AVPlayer 路径**：待用户验收后执行；删除 `LegacyAVPlayerScreen`/`LegacyAVPlayerViewModel` 与 `needsVLC` 分支，回滚依赖 tag。
 
 ## 5. 测试入口
 
@@ -109,7 +121,7 @@ SMR_DEBUG_LOCAL=1 SMR_AUTOOPEN_LOCAL=1 SMR_PLAYBACK_ENGINE=vlc  # 本地 demo.mp
 SMR_DEBUG_LOCAL=1 SMR_AUTOOPEN_LOCAL=1                          # 默认：MP4 走 AVPlayer，MKV 走 VLC
 ```
 
-本地测试素材：设备 `Documents/LocalMedia/demo.mp4 + demo.srt`（用户原有）；A/B 临时文件 `ab-*` / `mini-test*` 与对应历史记录已清理。
+本地测试素材：设备 `Documents/LocalMedia/demo.mp4 + demo.srt`（用户原有）；A/B 临时文件 `ab-*` / `mini-test*` 与对应历史记录已清理。`SMR_DEBUG_MASK=1` 可临时开启挡条测试，`SMR_RESET_MASK=1` 重置为默认关闭。
 
 ## 6. 验收标准（Phase 3/4 前必须满足）
 

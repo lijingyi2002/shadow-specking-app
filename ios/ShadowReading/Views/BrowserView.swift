@@ -14,14 +14,13 @@ struct PlaybackItem: Identifiable {
     let initialSeekTime: Double?
 
     var needsVLC: Bool {
-        // A/B 调试：SMR_PLAYBACK_ENGINE=vlc 强制走 VLCKit（用于验证 MP4 走 VLC）；=avplayer 强制 AVPlayer。
+        // Phase 3：默认统一走 VLCKit（MP4/MKV/本地/SMB 都一套播放器与 Session）；
+        // 迁移期保留 SMR_PLAYBACK_ENGINE=avplayer 作为 AVPlayer 回退开关。
         switch ProcessInfo.processInfo.environment["SMR_PLAYBACK_ENGINE"]?.lowercased() {
-        case "vlc": return true
         case "avplayer": return false
-        default: break
+        case "vlc": return true
+        default: return true
         }
-        let ext = (videoPath as NSString).pathExtension.lowercased()
-        return ["mkv", "webm", "avi", "ts", "m2ts", "flv", "wmv"].contains(ext)
     }
 
     init(title: String, videoPath: String, subtitlePath: String?, streamURL: URL, size: Int64, localSubtitleURL: URL? = nil, initialSeekTime: Double? = nil) {
@@ -208,9 +207,9 @@ struct BrowserView: View {
         }
         .fullScreenCover(item: $selected) { item in
             if item.needsVLC {
-                VLCPlayerScreen(item: item, settings: settings, client: client)
+                PlayerScreen(item: item, settings: settings, client: client)
             } else if let client {
-                PlayerScreen(item: item, client: client, settings: settings)
+                LegacyAVPlayerScreen(item: item, client: client, settings: settings)
             }
         }
         .task {

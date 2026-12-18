@@ -125,9 +125,9 @@ struct LocalMediaView: View {
             }
             .fullScreenCover(item: $selected) { item in
                 if item.needsVLC {
-                    VLCPlayerScreen(item: item, settings: settings, client: nil)
+                    PlayerScreen(item: item, settings: settings, client: nil)
                 } else {
-                    PlayerScreen(item: item, client: nil, settings: settings)
+                    LegacyAVPlayerScreen(item: item, client: nil, settings: settings)
                 }
             }
         }

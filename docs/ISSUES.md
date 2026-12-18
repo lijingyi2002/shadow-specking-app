@@ -57,6 +57,12 @@
   - 正常联网启动：`smb client retained count=1`、`home load ok`。
 - 待用户真机验证：拿离 WLAN → 打开 App（应显示离线页）→ 最小化一段时间 → 重新打开；再开回 WLAN 确认自动恢复。
 
+## I-012：VLC 接入 PlaybackSession 后暂停态高亮滚动（dev/vlc-only 已修）
+
+- 现象：自动暂停压力测试失败（2/3）：暂停后下一帧 `isPlaying=false`，Session 仍按 60ms 边界容差计算索引，把高亮从目标句滚到下一句并清掉 `awaitingReplay`。
+- 修复：`PlaybackSession.tick` 在 `awaitingReplay && !isPlaying` 时只更新时间，锁定目标句与等待重播状态；新增对应单测。
+- 验证：自动暂停压力 3/3 通过；`next` 跳句 6/6、0 MISMATCH（`navigation-stress.log`）。
+
 ## I-011：VLC 在 SMB MP4 上的初始 Seek / 内嵌字幕提取问题（dev/vlc-only 已修）
 
 - 现象：

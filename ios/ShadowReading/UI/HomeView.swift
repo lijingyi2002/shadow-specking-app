@@ -80,9 +80,9 @@ struct HomeView: View {
                 Task { await load(silent: true) }
             }) { item in
                 if item.needsVLC {
-                    VLCPlayerScreen(item: item, settings: settings, client: launcher.client)
+                    PlayerScreen(item: item, settings: settings, client: launcher.client)
                 } else {
-                    PlayerScreen(item: item, client: launcher.client, settings: settings)
+                    LegacyAVPlayerScreen(item: item, client: launcher.client, settings: settings)
                 }
             }
             .sheet(isPresented: $showParent, onDismiss: {

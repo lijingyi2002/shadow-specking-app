@@ -21,8 +21,8 @@
 - 剧集标题：文件名自带标题才显示（如 LoveMonster `S01E01. Sharing_With_Others_Day`）；Bluey 仅 `Bluey-01x01.mkv`，显示「第 1 集 / S1E01」，不伪造标题。
 
 ### 播放与学习
-- MP4/MOV：当前 AVPlayer；MKV/WebM/HEVC/Opus：MobileVLCKit **3.7.5**（libvlc 3.0.24）；
-- 正在迁移到 VLC-only（一个引擎/一套学习逻辑）；设计、风险与阶段进度见 [`docs/PLAYBACK-ARCHITECTURE.md`](docs/PLAYBACK-ARCHITECTURE.md)；
+- 默认统一播放页 `PlayerScreen`（VLCKit **3.7.5** / libvlc 3.0.24）：MP4/MOV/MKV/WebM/HEVC/Opus 一套引擎与 `PlaybackSession`；`SMR_PLAYBACK_ENGINE=avplayer` 可回退旧 `LegacyAVPlayerScreen`（Phase 4 评估删除）；
+- 架构、风险与阶段进度见 [`docs/PLAYBACK-ARCHITECTURE.md`](docs/PLAYBACK-ARCHITECTURE.md)；
 - 播放器内通过 App 本地 HTTP Range 服务读取 SMB（2MB 分块 + Range 缓存）；
 - 逐句台本（共用 `TranscriptPane`）：点句跳转、上下句、当前句高亮、中英显示切换、一键关字幕；
 - 自动暂停：句尾暂停 + 空格/点击重播；支持自动暂停 / 连续播放 / 单句循环；
@@ -78,7 +78,7 @@ ios/                    SwiftUI iPad App + XcodeGen 工程
                         主题 BrandTheme、缩略图 ThumbnailStore、NASLibrary、PlaybackLauncher、
                         NetworkMonitor、SMBClientKeeper
     Playback/           PlaybackSession（引擎无关学习状态机，KMP-ready）
-    Views/              PlayerScreen（AVPlayer）、VLCPlayerScreen（VLCKit）、TranscriptPane、
+    Views/              PlayerScreen（统一 VLC 播放页）、LegacyAVPlayerScreen（回退）、TranscriptPane、
                         BrowserView、LocalMediaView、SettingsView、VocabularyLibraryView、...
     RecorderController.swift  跟读录音（按句存储/回放/迁移）
     FavoriteSentenceStore.swift  句子收藏 JSON 存储
@@ -130,7 +130,7 @@ xcrun devicectl device process launch --device <UDID> \
 | `SMR_AUTOSHOW_NAME=Bluey` | 自动进入匹配的节目页 |
 | `SMR_NAV_STRESS=1` + `SMR_NAV_STRESS_MODE=next\|prev\|multi\|autopause` + `SMR_NAV_STRESS_COUNT` | 导航/自动暂停压力测试，写 `Documents/navigation-stress.log` |
 | `SMR_AUTOOPEN_FAVORITE=1` + `SMR_AUTOOPEN_FAVORITE_INDEX` | 自动打开指定收藏句子（测试跳转） |
-| `SMR_PLAYBACK_ENGINE=vlc\|avplayer` | A/B 调试：强制所有视频走 VLC 或 AVPlayer（默认 MP4=AVPlayer、MKV=VLC） |
+| `SMR_PLAYBACK_ENGINE=avplayer` | 回退到旧 AVPlayer 页（默认走统一 VLC `PlayerScreen`） |
 | `SMR_DEBUG_LOCAL=1` + `SMR_AUTOOPEN_LOCAL=1` | 打开本地视频页并自动播放第一个本地视频（无需 NAS，配合 `SMR_PLAYBACK_ENGINE` 做 A/B） |
 | `SMR_DEBUG_OFFLINE=1` | 强制离线首页（测试离线 UI） |
 | `SMR_DEBUG_SETTINGS=1` / `SMR_DEBUG_PARENT=1` / `SMR_DEBUG_FAVORITES=1` | 直接打开设置/家长/收藏页调试截图 |
@@ -141,7 +141,7 @@ xcrun devicectl device process launch --device <UDID> \
 - MKV 自动暂停：Bluey S1E01（外挂/内嵌）12/12、S1E02 12/12、S1E03 12/12；S3E01 4K 重测 12/12；`next` 20 次 0 MISMATCH；
 - 录音：四句分别存为 `line-42/45/48/50.m4a`，回放日志逐句匹配；串句问题修复见 `docs/ISSUES.md` I-007；
 - 收藏句子：连续两句（5:33 / 5:36）分别跳到各自句首并回到句首暂停（`MP4 autopause favorite line=51 rewind=333.10`、`line=52 rewind=336.30`）；VLC `initial pending idx=2 target=7.47` → `autopause favorite line=2 rewind=7.49`，时间显示 7.5s；
-- 播放架构迁移：VLCKit 已升 3.7.5；`PlaybackSession` 纯逻辑测试 76/76 通过；本地 A/B：AVPlayer 与 VLC 全新 MP4 自动暂停均 6.00s；定位到 VLC 3.x（3.7.2/3.7.3/3.7.5 均复现）本地全新起播 vout 创建失败问题，采用“本地全新起播延迟 0.8s 等转场结束”规避，不改 Seek/Session；SMB/4K/跳句/收藏交互待 NAS 回归；
+- 播放架构迁移（Phase 3）：VLCKit 3.7.5；`PlaybackSession` 接入 VLC、78/78 纯逻辑测试通过；统一 VLC `PlayerScreen`（浅色页头 + 挡条），AVPlayer 降级为回退；SMB MP4 全新/历史/收藏、SMB MKV 自动暂停 3/3 与跳句 6/6、本地全新起播 + 挡条、4K MKV 出画面、VPN 网络与 AVPlayer 回退均回归通过；详见 `docs/PLAYBACK-ARCHITECTURE.md`；
 - 离线/看门狗：强制离线立即降级；不可达 12 秒超时；后台切换进程存活；崩溃根因见 `docs/ISSUES.md` I-008（0x8BADF00D，AMSMB2 同步析构）。
 
 ## 已知问题 / 待验证
