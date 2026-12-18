@@ -44,6 +44,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     /// 自动暂停后锁住时间：VLCKit 4 在暂停态仍会回报前进的时间（时间插值），
     /// 若继续按它更新，台本/时间会自己往前走；Session 的 awaitingReplay 期间冻结。
     private var pausedAtTime: Double?
+    private var loggedNativeSubtitleSuppression = false
     /// 首次定位目标（收藏/历史）；等播放真正开始（首次时间回调）后再 Seek，
     /// 避免 SMB MP4 起播未就绪时 player.time 被吞导致卡在 0.0s。
     private var pendingInitialTarget: Double?
@@ -750,8 +751,21 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         return "-"
     }
 
+    /// VLCKit 4 会在内嵌字幕轨加载后自动选中它；我们用台本浮层时不能让 native 轨道同时渲染。
+    /// 不能只在 applyExtractedLines 调用一次（那时轨道可能还没出现），轮询时发现已选中就取消。
+    private func suppressNativeSubtitlesIfNeeded() {
+        guard !lines.isEmpty else { return }
+        guard player.textTracks.contains(where: { $0.isSelected }) else { return }
+        player.deselectAllTextTracks()
+        if !loggedNativeSubtitleSuppression {
+            loggedNativeSubtitleSuppression = true
+            Diagnostics.log("native subtitles deselected (VLCKit4)")
+        }
+    }
+
     private func pollTime() {
         guard started else { return }
+        suppressNativeSubtitlesIfNeeded()
         let milliseconds = player.time.value?.doubleValue ?? 0
         let time = milliseconds / 1000
         guard time.isFinite, time >= 0 else { return }
