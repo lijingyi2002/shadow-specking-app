@@ -89,7 +89,13 @@
   - 试过并否决：`didMoveToWindow`/`layoutSubviews` 就绪后 play（仍失败）；0.3s 延迟（失败）；0.5s 后 `hasVout` 条件重试 Seek（画面恢复但起播卡约 6s）；0.5s 无条件 prime Seek（有效但改了起播 Seek 行为）。**最终采用**：本地文件全新起播（无历史/无收藏跳转）延迟 0.8s 再 `play()`，等转场结束；SMB/续播/收藏跳转完全不改；Session/自动暂停/收藏逻辑零改动。`SMR_VLC_NO_START_DELAY=1` 可复现黑屏（调试）。
   - 社区/上游：未找到 3.x 该精确场景的独立 issue；相关同类问题都在 4.0 新 `samplebufferdisplay` 后端：[VLCKit #743](https://code.videolan.org/videolan/VLCKit/-/issues/743)、[#761](https://code.videolan.org/videolan/VLCKit/-/work_items/761)、[#759](https://code.videolan.org/videolan/VLCKit/-/work_items/759)、[vlc-ios #2515](https://code.videolan.org/videolan/vlc-ios/-/issues/2515)。结论：属于 3.x 旧 OpenGLES vout 的固有限制 + 我们的起播时机，不深挖/不修 VLC 库；后续若升级 4.0 再评估是否消失。
   - 证据：`docs/evidence/ab-mp4-avplayer.png`、`ab-mkv-vlc375-final.png`、`ab-vlc-delay-final.png`、`ab-372-no-prime.png`、`ab-373-no-prime.png`；
-  - 待 NAS：SMB MP4、4K HEVC、跳句/收藏/录音交互回归。
+  - **SMB A/B（2026-12-18，VPN 下）**：
+    - 全新 SMB MP4（S01E03，外挂 SRT）走 VLC：正常，自动暂停 `autopause line=0 end=14.88`；
+    - 历史续播（S01E03）初测卡 0.0s：VLC 原来固定 1s 后 `player.time = target`，SMB MP4 起播未就绪时 Seek 被吞；改为“等首次时间回调 >80ms 再应用初始 Seek（有外挂字幕最多等 lines 2s）”后正常：`history pending idx=0 target=10.15` → `autopause line=0 end=14.88`；
+    - 无外挂 SRT 的 SMB MP4 不再误走 MKV 内嵌字幕扫描（`extract skip non-matroska`）；
+    - SMB MKV 收藏跳转（Bluey 60.80s）：`initial pending idx=13` → `autopause favorite line=13 rewind=60.82`，正常回句首；
+    - 证据：`docs/evidence/ab-smb-mp4-avplayer.png`、`ab-smb-mp4-vlc-fresh-s01e03.png`、`ab-smb-mp4-vlc-history.png`、`ab-smb-mp4-vlc-favorite.png`；
+  - 待 NAS：4K HEVC、跳句/录音/翻译等全量交互回归（Phase 3 后统一跑）。
 - **Phase 3 统一 Session + 单播放器 UI**：`PlaybackSession` 已实现 + 76 条纯逻辑测试通过；尚未接入播放器 UI（待 A/B 通过后做）。
 - **Phase 4 删除 AVPlayer 路径**：待 Phase 3 全量回归后；回滚依赖 `v0.9.5` tag。
 

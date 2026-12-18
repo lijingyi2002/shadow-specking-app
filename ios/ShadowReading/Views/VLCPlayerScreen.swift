@@ -40,6 +40,9 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private var favoriteJumpLineIndex: Int?
     /// 收藏回句首后 VLC 的 player.time 在暂停状态下可能仍回传旧值；用该时间锁住 UI 显示，直到用户操作。
     private var pausedRewindTime: Double?
+    /// 首次定位目标（收藏/历史）；等播放真正开始（首次时间回调）后再 Seek，
+    /// 避免 SMB MP4 起播未就绪时 player.time 被吞导致卡在 0.0s。
+    private var pendingInitialTarget: Double?
     private var pollTimer: Timer?
     private var stressTask: Task<Void, Never>?
     private let lineBoundaryTolerance: Double = 0.06
@@ -63,6 +66,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         player.media = media
         player.delegate = self
         if item.initialSeekTime == nil,
+           ProcessInfo.processInfo.environment["SMR_IGNORE_HISTORY"] != "1",
            let record = history.record(for: item.videoPath), record.position > 5 {
             resumedFrom = record.position
         }
@@ -94,9 +98,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         pollTimer = timer
         Diagnostics.log("VLC start \(item.title) size=\(item.size)")
         startStressIfRequested()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            self?.restorePositionIfNeeded()
-        }
+        pendingInitialTarget = item.initialSeekTime ?? resumedFrom
         if let cached = loadCachedSubtitleLines() {
             applyExtractedLines(cached)
         } else {
@@ -319,37 +321,44 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
             error = "VLC 播放失败（MKV/编码可能不受支持）"
             Diagnostics.log("VLC error state")
         }
-        if !restored, player.state == .playing {
-            restorePositionIfNeeded()
-        }
     }
 
-    private func restorePositionIfNeeded() {
+    private func applyInitialSeek(target: Double) {
         guard !restored else { return }
         restored = true
-        if let initial = item.initialSeekTime {
-            // 收藏句子跳转：直接跳到该句开头；用 pending 锁定目标句，
-            // 避免收藏句正好是下一句起点时先触发上一句自动暂停。
-            if !lines.isEmpty {
-                let subtitleTarget = initial - subtitleOffset
-                if let idx = lines.lastIndex(where: { $0.start <= subtitleTarget + 0.06 }) {
-                    pendingNavigationIndex = idx
-                    pendingSeekTarget = initial
-                    pendingDeadline = Date().addingTimeInterval(3.0)
-                    currentIndex = idx
-                    favoriteJumpLineIndex = idx
-                    Diagnostics.log("initial pending idx=\(idx) target=\(String(format: "%.2f", initial))")
-                }
+        pendingInitialTarget = nil
+        let subtitleTarget = target - subtitleOffset
+
+        if item.initialSeekTime != nil {
+            // 收藏句子跳转：用 pending 锁定目标句，避免收藏句正好是下一句起点时先触发上一句自动暂停。
+            if let idx = lines.lastIndex(where: { $0.start <= subtitleTarget + 0.06 }) {
+                pendingNavigationIndex = idx
+                pendingSeekTarget = target
+                pendingDeadline = Date().addingTimeInterval(3.0)
+                currentIndex = idx
+                favoriteJumpLineIndex = idx
+                Diagnostics.log("initial pending idx=\(idx) target=\(String(format: "%.2f", target))")
             }
-            player.time = VLCTime(int: Int32(max(0, initial) * 1000))
-            return
+        } else if resumedFrom != nil {
+            if let idx = lines.lastIndex(where: { $0.start <= subtitleTarget + 0.06 }) {
+                pendingNavigationIndex = idx
+                pendingSeekTarget = target
+                pendingDeadline = Date().addingTimeInterval(3.0)
+                currentIndex = idx
+                Diagnostics.log("history pending idx=\(idx) target=\(String(format: "%.2f", target))")
+            }
         }
-        guard let position = resumedFrom, position > 1 else { return }
-        player.time = VLCTime(int: Int32(position * 1000))
+        Diagnostics.log("initial seek applied target=\(String(format: "%.2f", target))")
+        rawSeek(to: target)
     }
 
     private func extractEmbeddedSubtitles() async {
         guard !extracting else { return }
+        let ext = (item.videoPath as NSString).pathExtension.lowercased()
+        guard ["mkv", "webm"].contains(ext) else {
+            Diagnostics.log("extract skip non-matroska ext=\(ext) item=\(item.title)")
+            return
+        }
         extracting = true
         Diagnostics.log("extract start \(item.title)")
         extractionStatus = "提取内嵌字幕…"
@@ -738,6 +747,15 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
                 return
             }
             pausedRewindTime = nil
+        }
+        if !restored, let target = pendingInitialTarget, time > 0.08 {
+            // 有外挂字幕时等 lines 加载完再 Seek（收藏回句首/历史 pending 需要句表）；
+            // 最多等到 2s，避免无字幕或加载慢时卡住。
+            let expectsSidecar = item.subtitlePath != nil || item.localSubtitleURL != nil
+            let waitingForLines = expectsSidecar && lines.isEmpty && time < 2.0
+            if !waitingForLines {
+                applyInitialSeek(target: target)
+            }
         }
         if abs(time - currentTime) >= 0.02 {
             currentTime = time

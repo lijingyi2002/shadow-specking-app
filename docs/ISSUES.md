@@ -57,6 +57,16 @@
   - 正常联网启动：`smb client retained count=1`、`home load ok`。
 - 待用户真机验证：拿离 WLAN → 打开 App（应显示离线页）→ 最小化一段时间 → 重新打开；再开回 WLAN 确认自动恢复。
 
+## I-011：VLC 在 SMB MP4 上的初始 Seek / 内嵌字幕提取问题（dev/vlc-only 已修）
+
+- 现象：
+  1. 无外挂 SRT 的 SMB MP4 走 VLC 时被当成 MKV 扫描内嵌字幕（`提取内嵌字幕 5%`），卡黑；
+  2. 有历史/收藏初始 Seek 的 SMB MP4 走 VLC 时停在 0.0s（VLC 固定 1s 后 `player.time = target`，SMB 起播未就绪，Seek 被吞）。
+- 修复：
+  - `extractEmbeddedSubtitles` 仅对 `mkv/webm` 执行；MP4/MOV 无外挂字幕时直接无字幕播放；
+  - VLC 初始 Seek 改为等首次时间回调 >80ms 再应用（`applyInitialSeek`）；有外挂字幕时最多等 lines 2s；历史续播也设 pending 锁定目标句；
+- 验证：SMB MP4 全新起播/历史续播/收藏跳转与 SMB MKV 收藏跳转均正常，见 `docs/PLAYBACK-ARCHITECTURE.md` Phase 2。
+
 ## I-010：虚拟局域网（VPN）下 NAS 恢复但首页显示「没有网络」（v0.9.6 已修）
 
 - 报告：2026-12-18 用户 NAS 恢复，通过虚拟局域网（VPN，非 WLAN）访问正常，但首页显示「现在没有网络」。
