@@ -75,6 +75,11 @@ struct PlaybackSessionTests {
         check(s.awaitingReplay, "normal: awaiting replay")
         check(s.currentIndex == 0, "normal: still line 0")
         check(!actions.contains { if case .seek = $0 { return true }; return false }, "normal: no rewind seek when already near end")
+
+        // 暂停后下一帧：不得把高亮滚到下一句 / 清 awaitingReplay
+        let paused = s.tick(time: 327.60, isPlaying: false, now: 1.1)
+        check(paused == [], "normal: paused tick no actions")
+        check(s.currentIndex == 0 && s.awaitingReplay, "normal: paused tick keeps target line and awaitingReplay")
     }
 
     static func testConsecutiveFavoriteLine51() {

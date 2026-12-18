@@ -6,6 +6,8 @@ import Translation
 final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     let item: PlaybackItem
     let player = VLCMediaPlayer()
+    /// 引擎无关的学习会话：自动暂停、pending/grace、跳句、收藏回句首、续播都只由它决定。
+    private let session = PlaybackSession()
     private let client: SMBClient?
 
     @Published var lines: [SubtitleLine] = []
@@ -24,20 +26,19 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     @Published var showEnglish = true
     @Published var showChinese = true
     @Published var subtitlesHidden = false
-    @Published var subtitleOffset: Double = 0
+    @Published var subtitleOffset: Double = 0 {
+        didSet { session.setSubtitleOffset(subtitleOffset) }
+    }
     @Published var awaitingReplay = false
-    @Published var mode: PlaybackMode = .autoPause
+    @Published var mode: PlaybackMode = .autoPause {
+        didSet { session.setMode(mode) }
+    }
 
     private let history = PlaybackHistoryStore.shared
     private var lastSave: Double = 0
     private var restored = false
     private var extracting = false
     private var started = false
-    private var pendingNavigationIndex: Int?
-    private var pendingSeekTarget: Double?
-    private var pendingDeadline: Date?
-    /// 收藏跳转的目标句：首次播完后回到句首暂停，避免连续两句收藏都停在同一个句尾/句首位置。
-    private var favoriteJumpLineIndex: Int?
     /// 收藏回句首后 VLC 的 player.time 在暂停状态下可能仍回传旧值；用该时间锁住 UI 显示，直到用户操作。
     private var pausedRewindTime: Double?
     /// 首次定位目标（收藏/历史）；等播放真正开始（首次时间回调）后再 Seek，
@@ -46,8 +47,50 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private var pollTimer: Timer?
     private var stressTask: Task<Void, Never>?
     private let lineBoundaryTolerance: Double = 0.06
-    private var navigationGraceUntil: Date?
-    private var lastSubtitleTime: Double = 0
+
+    private var pendingNavigationIndex: Int? { session.pendingNavigationIndex }
+    private var favoriteJumpLineIndex: Int? { session.favoriteJumpLineIndex }
+
+    private func nowRef() -> TimeInterval {
+        Date().timeIntervalSinceReferenceDate
+    }
+
+    /// 把 Session 的状态同步给 SwiftUI（lines 由模型持有，避免覆盖翻译后的中文）。
+    private func syncFromSession() {
+        currentIndex = session.currentIndex
+        isPlaying = session.isPlaying
+        awaitingReplay = session.awaitingReplay
+        if pausedRewindTime == nil {
+            currentTime = session.currentTime
+        }
+    }
+
+    /// 执行 Session 产出的动作；VLC 的暂停态 Seek 特殊处理留在适配层。
+    private func apply(_ actions: [PlaybackAction]) {
+        var pausedJustNow = false
+        for action in actions {
+            switch action {
+            case .pause:
+                player.pause()
+                pausedJustNow = true
+            case .play:
+                player.play()
+                player.rate = rate
+            case .seek(let time, _):
+                if pausedJustNow, session.awaitingReplay, time < currentTime - 0.2 {
+                    // 收藏回句首：VLC pause 后立刻设置时间会被覆盖，延迟到暂停稳定后精确 Seek。
+                    rewindAfterPause(to: time)
+                } else {
+                    rawSeek(to: time)
+                }
+            case .setAwaitingReplay:
+                break
+            case .log(let message):
+                Diagnostics.log(message)
+            }
+        }
+        syncFromSession()
+    }
 
     init(item: PlaybackItem, client: SMBClient?) {
         self.item = item
@@ -148,13 +191,10 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     func seek(to seconds: Double) {
-        favoriteJumpLineIndex = nil
         pausedRewindTime = nil
-        let t = seconds - subtitleOffset
-        if let idx = lines.lastIndex(where: { $0.start <= t + 0.06 }) {
-            currentIndex = idx
-        }
-        player.time = VLCTime(int: Int32(max(0, seconds) * 1000))
+        let actions = session.seek(to: seconds, now: nowRef())
+        apply(actions)
+        syncFromSession()
     }
 
     private func rawSeek(to seconds: Double) {
@@ -162,66 +202,40 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     /// VLC 在 pause() 后立刻设置 player.time 可能被暂停事件覆盖；等暂停稳定后再精确回句首。
-    private func rewindAfterPause(to seconds: Double, index: Int) {
+    private func rewindAfterPause(to seconds: Double) {
         let target = max(0, seconds)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
-            guard let self, self.awaitingReplay, self.lines.indices.contains(index) else { return }
+            guard let self, self.session.awaitingReplay else { return }
             self.rawSeek(to: target)
-            self.currentIndex = index
-            // VLC 在暂停状态下 seek 后 player.time 可能仍回传旧值；先同步 UI 时间。
+            // VLC 在暂停状态下 seek 后 player.time 可能仍回传旧值；先同步 UI 时间并锁住。
             self.currentTime = target
             self.pausedRewindTime = target
-            self.lastSubtitleTime = target - self.subtitleOffset
-            self.navigationGraceUntil = Date().addingTimeInterval(0.5)
             Diagnostics.log("favorite rewind applied time=\(String(format: "%.2f", target))")
         }
     }
 
     func replayCurrent() {
-        guard let line = currentLine ?? lines.first else { return }
-        favoriteJumpLineIndex = nil
+        guard !lines.isEmpty else { return }
         pausedRewindTime = nil
-        Diagnostics.log("replay line=\(line.id)")
-        awaitingReplay = false
-        pendingNavigationIndex = currentIndex
-        pendingSeekTarget = nil
-        pendingDeadline = Date().addingTimeInterval(2.0)
-        seek(to: line.start + subtitleOffset)
-        player.play()
-        player.rate = rate
+        Diagnostics.log("replay line=\(currentIndex)")
+        let actions = session.replayCurrent(now: nowRef())
+        apply(actions)
     }
 
     func seekToLine(_ line: SubtitleLine) {
-        favoriteJumpLineIndex = nil
         pausedRewindTime = nil
         guard let target = lines.firstIndex(where: { $0.id == line.id }) else { return }
-        pendingNavigationIndex = target
-        pendingSeekTarget = nil
-        pendingDeadline = Date().addingTimeInterval(2.0)
-        currentIndex = target
-        awaitingReplay = false
         Diagnostics.log("seekToLine target=\(target) start=\(String(format: "%.2f", line.start))")
-        seek(to: line.start + subtitleOffset)
-        player.play()
-        player.rate = rate
+        let actions = session.seekToLine(target, now: nowRef())
+        apply(actions)
     }
 
     func jump(by offset: Int) {
         guard !lines.isEmpty else { return }
-        favoriteJumpLineIndex = nil
         pausedRewindTime = nil
         Diagnostics.log("jump offset=\(offset)")
-        let base = currentIndex < 0 ? 0 : currentIndex
-        let target = min(max(base + offset, 0), lines.count - 1)
-        pendingNavigationIndex = target
-        pendingSeekTarget = nil
-        pendingDeadline = Date().addingTimeInterval(2.0)
-        currentIndex = target
-        awaitingReplay = false
-        Diagnostics.log("jump target=\(target)")
-        seek(to: lines[target].start + subtitleOffset)
-        player.play()
-        player.rate = rate
+        let actions = session.jump(by: offset, now: nowRef())
+        apply(actions)
     }
 
     func setRate(_ value: Float) {
@@ -238,7 +252,8 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     func toggleMode() {
         mode = mode == .autoPause ? .continuous : .autoPause
-        awaitingReplay = false
+        session.setAwaitingReplay(false)
+        syncFromSession()
     }
 
     func toggleEnglish() {
@@ -287,12 +302,12 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     func restart() {
         resumedFrom = nil
-        pendingNavigationIndex = nil
-        favoriteJumpLineIndex = nil
         pausedRewindTime = nil
-        seek(to: 0)
+        let actions = session.seek(to: 0, now: nowRef())
+        apply(actions)
         player.play()
         player.rate = rate
+        syncFromSession()
         Diagnostics.log("VLC open \(item.title) size=\(item.size)")
     }
 
@@ -305,14 +320,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     private func handleTimeChanged() {
-        let milliseconds = player.time.value?.doubleValue ?? 0
-        let newTime = milliseconds / 1000
-        currentTime = newTime
-        if let length = player.media?.length.value?.doubleValue, length > 0 {
-            duration = length / 1000
-        }
-        updateCurrentLine(at: newTime)
-        saveHistory()
+        pollTime()
     }
 
     private func handleStateChanged() {
@@ -327,29 +335,12 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         guard !restored else { return }
         restored = true
         pendingInitialTarget = nil
-        let subtitleTarget = target - subtitleOffset
-
-        if item.initialSeekTime != nil {
-            // 收藏句子跳转：用 pending 锁定目标句，避免收藏句正好是下一句起点时先触发上一句自动暂停。
-            if let idx = lines.lastIndex(where: { $0.start <= subtitleTarget + 0.06 }) {
-                pendingNavigationIndex = idx
-                pendingSeekTarget = target
-                pendingDeadline = Date().addingTimeInterval(3.0)
-                currentIndex = idx
-                favoriteJumpLineIndex = idx
-                Diagnostics.log("initial pending idx=\(idx) target=\(String(format: "%.2f", target))")
-            }
-        } else if resumedFrom != nil {
-            if let idx = lines.lastIndex(where: { $0.start <= subtitleTarget + 0.06 }) {
-                pendingNavigationIndex = idx
-                pendingSeekTarget = target
-                pendingDeadline = Date().addingTimeInterval(3.0)
-                currentIndex = idx
-                Diagnostics.log("history pending idx=\(idx) target=\(String(format: "%.2f", target))")
-            }
-        }
-        Diagnostics.log("initial seek applied target=\(String(format: "%.2f", target))")
-        rawSeek(to: target)
+        let origin: PlaybackSeekOrigin = item.initialSeekTime != nil
+            ? .favorite(lineIndex: -1, start: target)
+            : .history(position: target)
+        let actions = session.begin(origin, now: nowRef())
+        apply(actions)
+        Diagnostics.log("initial seek applied target=\(String(format: "%.2f", target)) pending=\(session.pendingNavigationIndex.map(String.init) ?? "-") favorite=\(session.favoriteJumpLineIndex.map(String.init) ?? "-")")
     }
 
     private func extractEmbeddedSubtitles() async {
@@ -584,10 +575,13 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     private func applyExtractedLines(_ extracted: [SubtitleLine]) {
         lines = SubtitleSegmenter.merge(extracted)
+        session.load(lines: lines)
         applyCachedTranslations()
         refreshVocabulary()
         player.currentVideoSubTitleIndex = -1
-        updateCurrentLine(at: currentTime)
+        let actions = session.tick(time: rawTime(), isPlaying: player.isPlaying, now: nowRef())
+        apply(actions)
+        syncFromSession()
     }
 
     // MARK: - 诊断压力测试（只记录，不改变跳转实现）
@@ -709,8 +703,8 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 if Date().timeIntervalSince(lastSample) >= 0.2 {
                     lastSample = Date()
-                    let grace = navigationGraceUntil.map { String(format: "%.2f", $0.timeIntervalSinceNow) } ?? "-"
-                    stressLog("AP_SAMPLE i=\(i) target=\(index) time=\(fmt(rawTime())) index=\(currentIndex) pending=\(pendingDescription()) awaiting=\(awaitingReplay) playing=\(player.isPlaying) grace=\(grace) last=\(fmt(lastSubtitleTime))")
+                    let grace = session.navigationGraceRemaining.map { String(format: "%.2f", $0) } ?? "-"
+                    stressLog("AP_SAMPLE i=\(i) target=\(index) time=\(fmt(rawTime())) index=\(currentIndex) pending=\(pendingDescription()) awaiting=\(awaitingReplay) playing=\(player.isPlaying) grace=\(grace) last=\(fmt(session.lastSubtitleTimeValue ?? 0))")
                 }
                 if awaitingReplay, currentIndex == index { ok = true; break }
                 if Task.isCancelled { break }
@@ -730,7 +724,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     private func pendingDescription() -> String {
-        if let pending = pendingNavigationIndex {
+        if let pending = session.pendingNavigationIndex {
             return "\(pending)"
         }
         return "-"
@@ -741,6 +735,9 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         let milliseconds = player.time.value?.doubleValue ?? 0
         let time = milliseconds / 1000
         guard time.isFinite, time >= 0 else { return }
+        if let length = player.media?.length.value?.doubleValue, length > 0 {
+            duration = length / 1000
+        }
         if let locked = pausedRewindTime {
             if awaitingReplay, !player.isPlaying {
                 if abs(currentTime - locked) > 0.001 { currentTime = locked }
@@ -757,138 +754,10 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
                 applyInitialSeek(target: target)
             }
         }
-        if abs(time - currentTime) >= 0.02 {
-            currentTime = time
-            if let length = player.media?.length.value?.doubleValue, length > 0 {
-                duration = length / 1000
-            }
-            updateCurrentLine(at: time)
-            saveHistory()
-        }
-    }
-
-    private func lineIndex(at time: Double) -> Int {
-        guard !lines.isEmpty else { return -1 }
-        let adjusted = time + lineBoundaryTolerance
-        if adjusted < (lines.first?.start ?? 0) { return -1 }
-        var index = 0
-        for (offset, line) in lines.enumerated() where line.start <= adjusted {
-            index = offset
-        }
-        return index
-    }
-
-    private func updateCurrentLine(at time: Double) {
-        guard !lines.isEmpty else { return }
-        let subtitleTime = time - subtitleOffset
-        if let pending = pendingNavigationIndex,
-           pending >= 0, pending < lines.count {
-            let targetStart = pendingSeekTarget ?? (lines[pending].start + subtitleOffset)
-            let reached: Bool
-            if pendingSeekTarget != nil {
-                // 收藏初始跳转：必须真正到达目标（允许 0.05s 误差），避免提前清 pending 后把当前句算回上一句。
-                reached = time >= targetStart - 0.05 && time <= targetStart + 1.5
-            } else {
-                reached = abs(time - targetStart) <= 1.5
-            }
-            let timedOut = pendingDeadline.map { Date() >= $0 } ?? false
-            if reached || timedOut {
-                // 超时也不回退到旧句；保持目标句，交给后续播放/重试修正。
-                currentIndex = pending
-                pendingNavigationIndex = nil
-                pendingSeekTarget = nil
-                pendingDeadline = nil
-                navigationGraceUntil = Date().addingTimeInterval(0.7)
-                lastSubtitleTime = subtitleTime
-                Diagnostics.log("pending cleared target=\(pending) reached=\(reached) timedOut=\(timedOut) time=\(String(format: "%.2f", time))")
-                return
-            } else {
-                return
-            }
-        }
-        // Seek 后 VLC 的时间可能抖回 10~100ms；给当前句一个稳定窗口。
-        // 窗口内锁定目标句：不回退、也不越过目标句；如果目标句句尾已到，
-        // 就在目标句暂停（4K Seek 慢时尤其容易在短句尾部才清 pending）。
-        if let grace = navigationGraceUntil {
-            if Date() < grace {
-                let locked = currentIndex
-                lastSubtitleTime = subtitleTime
-                if mode == .autoPause,
-                   player.isPlaying,
-                   !awaitingReplay,
-                   locked >= 0, locked < lines.count {
-                    let end = lines[locked].end + subtitleOffset
-                    let start = lines[locked].start + subtitleOffset
-                    if subtitleTime >= end - 0.06 {
-                        let rewindToStart = favoriteJumpLineIndex == locked
-                        player.pause()
-                        awaitingReplay = true
-                        if rewindToStart {
-                            favoriteJumpLineIndex = nil
-                            rewindAfterPause(to: start + 0.02, index: locked)
-                            Diagnostics.log("autopause favorite line=\(locked) rewind=\(String(format: "%.2f", start + 0.02)) grace")
-                        } else {
-                            if time > end + 0.05 {
-                                rawSeek(to: max(0, end))
-                            }
-                            Diagnostics.log("autopause line=\(locked) end=\(String(format: "%.2f", end)) grace")
-                        }
-                        return
-                    }
-                }
-                return
-            }
-            navigationGraceUntil = nil
-        }
-        let previousIndex = currentIndex
-        let previousObserved = lastSubtitleTime
-        lastSubtitleTime = subtitleTime
-        if mode == .autoPause,
-           player.isPlaying,
-           !awaitingReplay,
-           previousIndex >= 0, previousIndex < lines.count {
-            let end = lines[previousIndex].end + subtitleOffset
-            let start = lines[previousIndex].start + subtitleOffset
-            // 只在“向前跨过句尾”时暂停；时间抖回/倒退不触发。
-            if previousObserved < end + 0.02, subtitleTime >= end - 0.06 {
-                let rewindToStart = favoriteJumpLineIndex == previousIndex
-                player.pause()
-                awaitingReplay = true
-                if rewindToStart {
-                    favoriteJumpLineIndex = nil
-                    rewindAfterPause(to: start + 0.02, index: previousIndex)
-                    Diagnostics.log("autopause favorite line=\(previousIndex) rewind=\(String(format: "%.2f", start + 0.02))")
-                } else {
-                    if time > end + 0.05 {
-                        rawSeek(to: max(0, end))
-                    }
-                    Diagnostics.log("autopause line=\(previousIndex) end=\(String(format: "%.2f", end))")
-                }
-                currentIndex = previousIndex
-                return
-            }
-        }
-        if subtitleTime + lineBoundaryTolerance < (lines.first?.start ?? 0) {
-            if currentIndex != -1 { currentIndex = -1 }
-            return
-        }
-        let index = lineIndex(at: subtitleTime)
-        if index != currentIndex {
-            currentIndex = index
-            awaitingReplay = false
-        }
-        guard mode == .autoPause, player.isPlaying, !awaitingReplay else { return }
-        let line = lines[index]
-        if line.end > line.start, subtitleTime >= line.end - 0.06 {
-            let rewindToStart = favoriteJumpLineIndex == index
-            player.pause()
-            awaitingReplay = true
-            if rewindToStart {
-                favoriteJumpLineIndex = nil
-                rewindAfterPause(to: line.start + subtitleOffset + 0.02, index: index)
-                Diagnostics.log("autopause favorite line=\(index) rewind=\(String(format: "%.2f", line.start + subtitleOffset + 0.02)) end")
-            }
-        }
+        let actions = session.tick(time: time, isPlaying: player.isPlaying, now: nowRef())
+        apply(actions)
+        syncFromSession()
+        saveHistory()
     }
 
     private func saveHistory(force: Bool = false) {

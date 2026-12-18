@@ -90,6 +90,13 @@ final class PlaybackSession {
         return lines[currentIndex]
     }
 
+    /// 供引擎适配层/压力测试读取的诊断信息（不参与状态机决策）。
+    var navigationGraceRemaining: TimeInterval? {
+        graceUntil.map { $0 - Date().timeIntervalSinceReferenceDate }
+    }
+
+    var lastSubtitleTimeValue: Double? { lastSubtitleTime }
+
     func load(lines: [SubtitleLine]) {
         self.lines = lines
         currentIndex = -1
@@ -233,6 +240,12 @@ final class PlaybackSession {
         currentTime = time
         self.isPlaying = isPlaying
         guard !lines.isEmpty else { return [] }
+
+        // 自动暂停后保持目标句高亮与 awaitingReplay：暂停态下时间不再推进，
+        // 不能再按边界容差把当前句滚到下一句（否则短句自动暂停会被误判失败）。
+        if awaitingReplay, !isPlaying {
+            return []
+        }
 
         // 1) pending：初始定位 / 跳句
         if let pending = pendingNavigationIndex, lines.indices.contains(pending) {
