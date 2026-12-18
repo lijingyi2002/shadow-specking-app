@@ -101,7 +101,7 @@ SMR_DEBUG_LOCAL=1 SMR_AUTOOPEN_LOCAL=1 SMR_PLAYBACK_ENGINE=vlc  # 本地 demo.mp
 SMR_DEBUG_LOCAL=1 SMR_AUTOOPEN_LOCAL=1                          # 默认：MP4 走 AVPlayer，MKV 走 VLC
 ```
 
-本地测试素材：设备 `Documents/LocalMedia/demo.mp4 + demo.srt`、`mini-test.mkv + mini-test.srt`（后者为临时测试文件，验证后可删）。
+本地测试素材：设备 `Documents/LocalMedia/demo.mp4 + demo.srt`（用户原有）；A/B 临时文件 `ab-*` / `mini-test*` 与对应历史记录已清理。
 
 ## 6. 验收标准（Phase 3/4 前必须满足）
 
