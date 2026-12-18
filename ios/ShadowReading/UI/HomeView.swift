@@ -140,12 +140,12 @@ struct HomeView: View {
 
     // MARK: - 加载
 
-    private func load(silent: Bool = false) async {
+    private func load(silent: Bool = false, force: Bool = false) async {
         let forcedOffline = ProcessInfo.processInfo.environment["SMR_DEBUG_OFFLINE"] == "1"
         if !network.hasPath {
             try? await Task.sleep(nanoseconds: 350_000_000)
         }
-        if forcedOffline || !network.isConnected {
+        if !force, forcedOffline || !network.isConnected {
             offline = true
             loading = false
             loadError = nil
@@ -831,7 +831,7 @@ struct HomeView: View {
             Text("现在没有网络")
                 .font(.system(size: 24, weight: .heavy, design: .rounded))
                 .foregroundStyle(Palette.ink)
-            Text("连上 Wi-Fi 后就能继续看 NAS 上的节目；也可以先看本地视频。网络恢复后会自动重试。")
+            Text("连上 Wi-Fi 后就能继续看 NAS 上的节目；使用 VPN/虚拟局域网时如果仍显示离线，可点「再试一次」直接连接；也可以先看本地视频。")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
@@ -850,7 +850,7 @@ struct HomeView: View {
                 .buttonStyle(PressableCardStyle())
 
                 Button {
-                    Task { await load() }
+                    Task { await load(force: true) }
                 } label: {
                     Label("再试一次", systemImage: "arrow.clockwise")
                         .font(.system(size: 14, weight: .bold))
