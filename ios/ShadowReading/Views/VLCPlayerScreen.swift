@@ -68,20 +68,24 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         }
         subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
         subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
-        player.play()
-        player.rate = rate
-        // VLCKit 3.7.5：本地 MP4/MKV 全新起播（无历史/无初始 Seek）时，视频输出可能停在黑帧，
-        // 直到发生一次 Seek 才恢复；这里在起播 0.5s 后做一次极小 Seek 作为兼容处理。
-        if item.initialSeekTime == nil, resumedFrom == nil {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                guard let self,
-                      self.currentTime < 1.0,
-                      !self.awaitingReplay,
-                      self.pendingNavigationIndex == nil,
-                      self.favoriteJumpLineIndex == nil else { return }
-                Diagnostics.log("VLC prime seek")
-                self.rawSeek(to: 0.01)
+        // VLCKit 3.x（3.7.2/3.7.3/3.7.5 均复现）：本地文件全新起播且无历史/无初始 Seek 时，
+        // 若在 fullScreenCover 转场完成前创建 vout，libvlc 的 OpenGLES vout 可能创建失败（hasVideoOut=false）
+        // 且不会自动重试，画面一直黑到下次 Seek。这里让本地全新起播等转场结束再 play；不涉及 Seek/自动暂停逻辑。
+        // SMB 有 1.5s 网络缓存、续播/收藏跳转有初始 Seek，均不需要该延迟。
+        let delayLocalFreshStart = item.streamURL.isFileURL
+            && item.initialSeekTime == nil
+            && resumedFrom == nil
+            && ProcessInfo.processInfo.environment["SMR_VLC_NO_START_DELAY"] != "1"
+        if delayLocalFreshStart {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self else { return }
+                Diagnostics.log("VLC delayed start (local fresh)")
+                self.player.play()
+                self.player.rate = self.rate
             }
+        } else {
+            player.play()
+            player.rate = rate
         }
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.pollTime() }

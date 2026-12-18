@@ -67,8 +67,8 @@
 
 | 风险 | 现状/影响 | 应对 |
 | --- | --- | --- |
-| MP4 在 VLC 下的体验 | 本地 A/B 已做：画面/自动暂停正常；**全新起播首帧黑屏**（黑到一次 Seek）已用 prime Seek 修复；SMB MP4、4K 仍待 NAS 回归 | `SMR_PLAYBACK_ENGINE=vlc` 开关对比；不通过不切默认；适配层 prime Seek |
-| VLC 首帧黑屏 | 本地 MP4/MKV 全新起播（无历史/无初始 Seek）视频输出停在黑帧；0.3s 延迟不够、0.8s 延迟/0.5s prime Seek 可恢复；仅 layout/window-ready 不够 | 适配层在 0.5s 后做极小 Seek（已实现）；SMB/4K 也要回归；跟踪 VLCKit 4.0 |
+| MP4 在 VLC 下的体验 | 本地 A/B：AVPlayer 与 VLC 3.7.5 自动暂停均 6.00s；VLC 本地全新起播需等转场结束（见下）；SMB MP4、4K 仍待 NAS 回归 | `SMR_PLAYBACK_ENGINE=vlc` 对比；不通过不切默认；本地全新起播延迟 0.8s |
+| VLC 本地全新起播 vout 创建失败 | 3.7.2 / 3.7.3 / 3.7.5 均复现；`hasVout=false`（vout 根本没创建），不是黑帧；libvlc 3.x OpenGLES vout 在 `Open` 失败后不重试；本地起播若在 `fullScreenCover` 转场完成前开始即触发 | 本地全新起播等 0.8s 转场结束再 `play()`（已实现）；SMB 有缓存、续播/收藏有 Seek 不受影响；不改 Session/Seek |
 | 已有功能回归 | 自动暂停/跳句/收藏/录音/续播/翻译/词汇/遮条/本地视频/快捷键 | 以 v0.9.5 为基线逐项回归 + 压力测试；保留 AVPlayer 回退 |
 | VLCKit 版本 | 已升 3.7.5；4.0 alpha 不用于正式版 | 3.7.5 单独回归 MKV；4.0 只观察 |
 | 系统能力 | 无 PiP/AirPlay；当前未实现，无现有回归 | 已确认短期不需要；若以后要，评估 4.0 或保留 AVPlayer |
@@ -83,10 +83,12 @@
 - **Phase 0 基线**：NAS 可用后录制 v0.9.5 MP4/MKV 的自动暂停、跳句、收藏、录音基线；补 MP4 压力测试。（待 NAS）
 - **Phase 1 VLCKit 3.7.5**：✅ 已升级、构建成功（libvlc 3.0.24）；真机本地回归待解锁验证。
 - **Phase 2 A/B 开关与本地验证**：✅ `SMR_PLAYBACK_ENGINE=vlc|avplayer` 已加；真机本地 A/B 完成：
-  - 全新 MP4 `demo`：AVPlayer 画面正常、自动暂停 6.00s；VLC 3.7.5 画面/自动暂停正常（加 prime Seek 后），未加时全新起播黑屏；
-  - 全新 MKV `mini-test`：VLC 3.7.5 加 prime Seek 后画面正常、自动暂停 3.03s；
-  - prime Seek 修法：起播 0.5s 后 `rawSeek(0.01)`（无历史/无初始 Seek 时），延迟 0.3s 不够、0.8s 可行但更慢；
-  - 证据：`docs/evidence/ab-mp4-avplayer.png`、`ab-mp4-vlc-final.png`、`ab-mkv-vlc375-final.png`；
+  - 全新 MP4 `demo`：AVPlayer 画面正常、自动暂停 6.00s；VLC 3.7.5 等转场后起播画面正常、自动暂停 6.00s；
+  - 全新 MKV `mini-test`：VLC 3.7.5 画面正常、自动暂停 3.03s；
+  - **VLC 黑屏根因（2026-12-18 定位）**：3.7.2（libvlc 3.0.22 线）、3.7.3（3.0.23）、3.7.5（3.0.24）均复现；日志显示 0.3–2.0s 内 `hasVout=false`、`subviews=0`，但 `videoSize=(1280,720)`、`playing=true`，即 **vout 根本没创建**。对应 libvlc 3.x `modules/video_output/ios.m`：`Open()` 创建 `VLCOpenGLES2VideoView` 后立即 `makeCurrent/doResetBuffers`，若此时 `fullScreenCover` 转场未完成、`CAEAGLLayer` 尚未就绪导致 framebuffer 不完整，`Open` 直接失败；之后不会自动重试，直到下一次 Seek/重建 vout。SMB 有 1.5s 网络缓存、历史续播/收藏跳转有 Seek，所以之前未暴露；本地全新起播最快，触发失败。
+  - 试过并否决：`didMoveToWindow`/`layoutSubviews` 就绪后 play（仍失败）；0.3s 延迟（失败）；0.5s 后 `hasVout` 条件重试 Seek（画面恢复但起播卡约 6s）；0.5s 无条件 prime Seek（有效但改了起播 Seek 行为）。**最终采用**：本地文件全新起播（无历史/无收藏跳转）延迟 0.8s 再 `play()`，等转场结束；SMB/续播/收藏跳转完全不改；Session/自动暂停/收藏逻辑零改动。`SMR_VLC_NO_START_DELAY=1` 可复现黑屏（调试）。
+  - 社区/上游：未找到 3.x 该精确场景的独立 issue；相关同类问题都在 4.0 新 `samplebufferdisplay` 后端：[VLCKit #743](https://code.videolan.org/videolan/VLCKit/-/issues/743)、[#761](https://code.videolan.org/videolan/VLCKit/-/work_items/761)、[#759](https://code.videolan.org/videolan/VLCKit/-/work_items/759)、[vlc-ios #2515](https://code.videolan.org/videolan/vlc-ios/-/issues/2515)。结论：属于 3.x 旧 OpenGLES vout 的固有限制 + 我们的起播时机，不深挖/不修 VLC 库；后续若升级 4.0 再评估是否消失。
+  - 证据：`docs/evidence/ab-mp4-avplayer.png`、`ab-mkv-vlc375-final.png`、`ab-vlc-delay-final.png`、`ab-372-no-prime.png`、`ab-373-no-prime.png`；
   - 待 NAS：SMB MP4、4K HEVC、跳句/收藏/录音交互回归。
 - **Phase 3 统一 Session + 单播放器 UI**：`PlaybackSession` 已实现 + 76 条纯逻辑测试通过；尚未接入播放器 UI（待 A/B 通过后做）。
 - **Phase 4 删除 AVPlayer 路径**：待 Phase 3 全量回归后；回滚依赖 `v0.9.5` tag。

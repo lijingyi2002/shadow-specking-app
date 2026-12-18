@@ -141,7 +141,7 @@ xcrun devicectl device process launch --device <UDID> \
 - MKV 自动暂停：Bluey S1E01（外挂/内嵌）12/12、S1E02 12/12、S1E03 12/12；S3E01 4K 重测 12/12；`next` 20 次 0 MISMATCH；
 - 录音：四句分别存为 `line-42/45/48/50.m4a`，回放日志逐句匹配；串句问题修复见 `docs/ISSUES.md` I-007；
 - 收藏句子：连续两句（5:33 / 5:36）分别跳到各自句首并回到句首暂停（`MP4 autopause favorite line=51 rewind=333.10`、`line=52 rewind=336.30`）；VLC `initial pending idx=2 target=7.47` → `autopause favorite line=2 rewind=7.49`，时间显示 7.5s；
-- 播放架构迁移：VLCKit 已升 3.7.5；`PlaybackSession` 纯逻辑测试 76/76 通过；本地 A/B 完成：AVPlayer 与 VLC 全新 MP4 自动暂停均在 6.00s，VLC 3.7.5 全新 MP4/MKV 首帧黑屏已用起播 0.5s prime Seek 修复；SMB/4K/跳句/收藏交互待 NAS 回归；
+- 播放架构迁移：VLCKit 已升 3.7.5；`PlaybackSession` 纯逻辑测试 76/76 通过；本地 A/B：AVPlayer 与 VLC 全新 MP4 自动暂停均 6.00s；定位到 VLC 3.x（3.7.2/3.7.3/3.7.5 均复现）本地全新起播 vout 创建失败问题，采用“本地全新起播延迟 0.8s 等转场结束”规避，不改 Seek/Session；SMB/4K/跳句/收藏交互待 NAS 回归；
 - 离线/看门狗：强制离线立即降级；不可达 12 秒超时；后台切换进程存活；崩溃根因见 `docs/ISSUES.md` I-008（0x8BADF00D，AMSMB2 同步析构）。
 
 ## 已知问题 / 待验证
@@ -152,7 +152,7 @@ xcrun devicectl device process launch --device <UDID> \
 - MKV 字幕仅支持 `S_TEXT/UTF8`；ASS/PGS/图像字幕、字幕轨选择未做；
 - 首次 MKV 字幕提取仍需扫描整份文件（约 1~2 分钟，取决于 NAS 速度）；后续可优化流式解析；
 - 完整复习流程、AI 整句学习/离线词典/发音、片段收藏、ASR、Android 尚在后续计划；
-- VLCKit 3.7.5：本地全新起播首帧黑屏已在适配层用 0.5s prime Seek 修复；SMB MP4/4K 待回归；
+- VLCKit 3.x：本地全新起播 vout 创建失败（3.7.2/3.7.3/3.7.5 均复现）；已用本地全新起播延迟 0.8s 规避，不改 Seek/Session；SMB MP4/4K 待回归；相关社区 issue 见 `docs/PLAYBACK-ARCHITECTURE.md`；
 - 正式上架前需审查 LGPL（MobileVLCKit/libsmb2）合规。
 
 ## 数据位置与卸载
