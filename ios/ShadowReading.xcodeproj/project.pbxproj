@@ -7,13 +7,13 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		02AADAA707DD78CD5F34C845 /* MobileVLCKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 056E3A68FAF6CA548AF1DBB2 /* MobileVLCKit.framework */; };
 		04F2E3BB0BB32D77C5C2992B /* PlayerLayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3153FC62AB1EC7AD7C4E810A /* PlayerLayerView.swift */; };
 		061817A7F6B369A7A47B3463 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3320F1CF4D15D3F455A9621B /* App.swift */; };
 		0882090CC31155079502197A /* LocalRangeServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 347303941FA1EA96BAD43491 /* LocalRangeServer.swift */; };
+		0DF0B294E2F16E86F25B7E8D /* VLCKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 148F162152FE0D88EA001653 /* VLCKit.framework */; };
 		13B730AD6A5568E2D751DD16 /* ThumbnailStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A153AAEAD9F984061F4E8412 /* ThumbnailStore.swift */; };
 		1541FA1685A795D7790AE5C6 /* VLCPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BBC52F3CA5C5AE4F0BB47B8 /* VLCPlayerView.swift */; };
-		1D20673C45143B7CA832E36C /* MobileVLCKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 056E3A68FAF6CA548AF1DBB2 /* MobileVLCKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		18CB9120CED28394A99C21A9 /* VLCKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 148F162152FE0D88EA001653 /* VLCKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		21C15A50FBD1D32995F20A4D /* VLCProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACF580F9266357284CD7B78F /* VLCProbe.swift */; };
 		2453D581C4C0FE080AC9D99A /* VocabularyLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CE9DAF27E5547E7F4A525D4 /* VocabularyLibraryView.swift */; };
 		278B5BAD3670BA85A3A7FD7B /* PlaybackHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63F81C4248B9916AB46AF702 /* PlaybackHistoryStore.swift */; };
@@ -66,7 +66,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				1D20673C45143B7CA832E36C /* MobileVLCKit.framework in Embed Frameworks */,
+				18CB9120CED28394A99C21A9 /* VLCKit.framework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -75,9 +75,9 @@
 
 /* Begin PBXFileReference section */
 		03C7955B7F2AEA4BDAE5292B /* AMSMB2 */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AMSMB2; path = ../vendor/AMSMB2; sourceTree = SOURCE_ROOT; };
-		056E3A68FAF6CA548AF1DBB2 /* MobileVLCKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MobileVLCKit.framework; path = ../vendor/MobileVLCKit.framework; sourceTree = "<group>"; };
 		0F90D1953C98C98E298BA757 /* NASLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NASLibrary.swift; sourceTree = "<group>"; };
 		12EF23D5BD732F35CD2FC89E /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		148F162152FE0D88EA001653 /* VLCKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VLCKit.framework; path = ../vendor/VLCKit.framework; sourceTree = "<group>"; };
 		1BAD1721DA84D8557845A828 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1F30D6D1B40935E034F3D899 /* SharedVocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedVocabulary.swift; sourceTree = "<group>"; };
 		2652C3260C5AF5EB449079CC /* HardsubMaskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardsubMaskView.swift; sourceTree = "<group>"; };
@@ -135,7 +135,7 @@
 				F1ED334936A226252FCB6B37 /* AMSMB2 in Frameworks */,
 				3A0F24D42A6A9769EB6A3813 /* SRTCore.framework in Frameworks */,
 				4DE4A77B7DD1A4D777330868 /* libsqlite3.tbd in Frameworks */,
-				02AADAA707DD78CD5F34C845 /* MobileVLCKit.framework in Frameworks */,
+				0DF0B294E2F16E86F25B7E8D /* VLCKit.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -257,8 +257,8 @@
 			isa = PBXGroup;
 			children = (
 				46F5011BE4A12356B47C5F07 /* libsqlite3.tbd */,
-				056E3A68FAF6CA548AF1DBB2 /* MobileVLCKit.framework */,
 				DAB6922797549510A8F1D71F /* SRTCore.framework */,
+				148F162152FE0D88EA001653 /* VLCKit.framework */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
@@ -469,7 +469,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 35;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -482,7 +482,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.8;
 				OTHER_LDFLAGS = "$(inherited) -ObjC -lc++ -lz -lbz2 -liconv -lxml2 -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework SystemConfiguration -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.lizhenbang.shadowreading;
 				PRODUCT_NAME = ShadowReading;
@@ -496,7 +496,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 35;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -509,7 +509,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.9.6;
+				MARKETING_VERSION = 0.9.8;
 				OTHER_LDFLAGS = "$(inherited) -ObjC -lc++ -lz -lbz2 -liconv -lxml2 -framework AudioToolbox -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework SystemConfiguration -framework Security";
 				PRODUCT_BUNDLE_IDENTIFIER = com.lizhenbang.shadowreading;
 				PRODUCT_NAME = ShadowReading;

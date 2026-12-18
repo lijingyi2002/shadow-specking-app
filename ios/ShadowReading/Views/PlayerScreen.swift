@@ -1,5 +1,5 @@
 import SwiftUI
-import MobileVLCKit
+import VLCKit
 import Translation
 
 @MainActor
@@ -41,6 +41,9 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private var started = false
     /// 收藏回句首后 VLC 的 player.time 在暂停状态下可能仍回传旧值；用该时间锁住 UI 显示，直到用户操作。
     private var pausedRewindTime: Double?
+    /// 自动暂停后锁住时间：VLCKit 4 在暂停态仍会回报前进的时间（时间插值），
+    /// 若继续按它更新，台本/时间会自己往前走；Session 的 awaitingReplay 期间冻结。
+    private var pausedAtTime: Double?
     /// 首次定位目标（收藏/历史）；等播放真正开始（首次时间回调）后再 Seek，
     /// 避免 SMB MP4 起播未就绪时 player.time 被吞导致卡在 0.0s。
     private var pendingInitialTarget: Double?
@@ -61,6 +64,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         currentIndex = session.currentIndex
         isPlaying = session.isPlaying
         awaitingReplay = session.awaitingReplay
+        if !session.awaitingReplay { pausedAtTime = nil }
         if pausedRewindTime == nil {
             currentTime = session.currentTime
         }
@@ -72,9 +76,14 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
             switch action {
             case .pause:
                 player.pause()
+                if session.awaitingReplay { pausedAtTime = session.currentTime }
             case .play:
-                player.play()
-                player.rate = rate
+                // VLCKit 4：已在播放时再次 play()/设置 rate 可能把 Seek 后的位置重置回 0；
+                // 只有从暂停/停止恢复时才需要 play() + rate。
+                if !player.isPlaying {
+                    player.play()
+                    player.rate = rate
+                }
             case .seek(let time, _):
                 rawSeek(to: time)
             case .rewind(let time):
@@ -101,7 +110,11 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     func start() {
         guard !started else { return }
         started = true
-        let media = VLCMedia(url: item.streamURL)
+        guard let media = VLCMedia(url: item.streamURL) else {
+            error = "无法创建媒体"
+            Diagnostics.log("VLC media create failed \(item.videoPath)")
+            return
+        }
         media.addOption(":network-caching=1500")
         player.media = media
         player.delegate = self
@@ -196,7 +209,10 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     private func rawSeek(to seconds: Double) {
-        player.time = VLCTime(int: Int32(max(0, seconds) * 1000))
+        let target = max(0, seconds)
+        player.time = VLCTime(int: Int32(target * 1000))
+        let readback = player.time.value?.doubleValue ?? -1
+        Diagnostics.log("rawSeek target=\(String(format: "%.2f", target)) readbackMs=\(Int(readback)) state=\(player.state.rawValue) playing=\(player.isPlaying)")
     }
 
     /// VLC 在 pause() 后立刻设置 player.time 可能被暂停事件覆盖；等暂停稳定后再精确回句首。
@@ -292,11 +308,11 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
             subtitlesHidden.toggle()
             return
         }
-        if player.currentVideoSubTitleIndex >= 0 {
-            player.currentVideoSubTitleIndex = -1
-        } else {
-            let indexes = (player.videoSubTitlesIndexes as? [NSNumber])?.map { $0.int32Value } ?? []
-            player.currentVideoSubTitleIndex = indexes.first(where: { $0 >= 0 }) ?? 0
+        // VLCKit 4：原生字幕改用 textTracks 选择 API。
+        if player.textTracks.contains(where: { $0.isSelected }) {
+            player.deselectAllTextTracks()
+        } else if let track = player.textTracks.first {
+            track.isSelected = true
         }
     }
 
@@ -315,7 +331,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         Task { @MainActor [weak self] in self?.handleTimeChanged() }
     }
 
-    nonisolated func mediaPlayerStateChanged(_ aNotification: Notification) {
+    nonisolated func mediaPlayerStateChanged(_ newState: VLCMediaPlayerState) {
         Task { @MainActor [weak self] in self?.handleStateChanged() }
     }
 
@@ -582,7 +598,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         session.load(lines: lines)
         applyCachedTranslations()
         refreshVocabulary()
-        player.currentVideoSubTitleIndex = -1
+        player.deselectAllTextTracks()
         let actions = session.tick(time: rawTime(), isPlaying: player.isPlaying, now: nowRef())
         apply(actions)
         syncFromSession()
@@ -742,14 +758,21 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         if let length = player.media?.length.value?.doubleValue, length > 0 {
             duration = length / 1000
         }
-        if let locked = pausedRewindTime {
-            if awaitingReplay, !player.isPlaying {
+        if awaitingReplay {
+            if let locked = pausedRewindTime {
                 if abs(currentTime - locked) > 0.001 { currentTime = locked }
                 return
             }
+            if let locked = pausedAtTime {
+                if abs(currentTime - locked) > 0.001 { currentTime = locked }
+                return
+            }
+        } else {
             pausedRewindTime = nil
         }
-        if !restored, let target = pendingInitialTarget, time > 0.08 {
+        // VLCKit 4：时间为 0 / 首帧尚未开始时设置 player.time 可能被随后重置；
+        // 等播放时间真正启动 1s 后再应用历史/收藏初始 Seek。
+        if !restored, let target = pendingInitialTarget, time > 1.0 {
             // 有外挂字幕时等 lines 加载完再 Seek（收藏回句首/历史 pending 需要句表）；
             // 最多等到 2s，避免无字幕或加载慢时卡住。
             let expectsSidecar = item.subtitlePath != nil || item.localSubtitleURL != nil
@@ -985,7 +1008,7 @@ struct PlayerScreen: View {
                         Text(model.currentLine.map { "第 \($0.id + 1) 句 / 共 \(model.lines.count) 句" } ?? "等待第一句 · \(model.lines.count) 句")
                     }
                     Text("·")
-                    Text("VLC 3.7.2")
+                    Text("VLC 4.0")
                     Text("·")
                     Text(String(format: "%.1fs", model.currentTime))
                     if model.awaitingReplay {

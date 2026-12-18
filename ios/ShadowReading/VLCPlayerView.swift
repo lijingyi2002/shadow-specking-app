@@ -1,6 +1,6 @@
 import SwiftUI
 import UIKit
-import MobileVLCKit
+import VLCKit
 
 /// VLCKit 的视频输出视图。
 ///
