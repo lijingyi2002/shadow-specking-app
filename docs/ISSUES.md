@@ -57,6 +57,17 @@
   - 正常联网启动：`smb client retained count=1`、`home load ok`。
 - 待用户真机验证：拿离 WLAN → 打开 App（应显示离线页）→ 最小化一段时间 → 重新打开；再开回 WLAN 确认自动恢复。
 
+## I-010：虚拟局域网（VPN）下 NAS 恢复但首页显示「没有网络」（v0.9.6 已修）
+
+- 报告：2026-12-18 用户 NAS 恢复，通过虚拟局域网（VPN，非 WLAN）访问正常，但首页显示「现在没有网络」。
+- 证据：`diagnostics.log`：`network satisfied=true lan=false wifi=false wired=false`；VPN 下 NWPath 为 `ifaces=[pdp_ip0:cellular, pdp_ip0:cellular, utun6:other]`，`usesInterfaceType(.other)=false`。
+- 根因：v0.9.4 为防“仅蜂窝时白等 SMB”把在线条件写成 `satisfied && (wifi || wiredEthernet)`，漏掉了 VPN/虚拟局域网隧道（utun/ipsec/ppp 等）。
+- 修复（v0.9.6）：
+  - `NetworkMonitor` 识别虚拟局域网：`availableInterfaces` 中 type 为 `.other` 或接口名以 `utun/ipsec/ppp/tun/tap` 开头；有隧道即视为可用；纯蜂窝无隧道仍判离线；
+  - 离线页「再试一次」改为**强制尝试**（绕过网络门禁，走 12s 加载 watchdog）；提示 VPN 用户可直接重试；
+  - 日志增加 `other/vlan/ifaces` 便于排查。
+- 验证：同一 VPN 环境 `vlan=true`，`home load ok duration=1.80`，首页 Bluey/LoveMonster 缩略图与最近练习正常加载（`docs/evidence/vpn-home.png`）。
+
 ## I-009：连续两句收藏跳到同一位置 / 首页收藏展示过重（v0.9.5 已修，待用户验收）
 
 - 报告：用户收藏连续两句（S01E03 5:33 与 5:36）后，两条都跳到 5:36；且首页直接铺开收藏列表太重，应在点「收藏」后显示，并带剧集图片。

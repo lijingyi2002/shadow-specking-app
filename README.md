@@ -153,6 +153,7 @@ xcrun devicectl device process launch --device <UDID> \
 - 首次 MKV 字幕提取仍需扫描整份文件（约 1~2 分钟，取决于 NAS 速度）；后续可优化流式解析；
 - 完整复习流程、AI 整句学习/离线词典/发音、片段收藏、ASR、Android 尚在后续计划；
 - VLCKit 3.x：本地全新起播 vout 创建失败（3.7.2/3.7.3/3.7.5 均复现）；已用本地全新起播延迟 0.8s 规避，不改 Seek/Session；SMB MP4/4K 待回归；相关社区 issue 见 `docs/PLAYBACK-ARCHITECTURE.md`；
+- 网络：VPN/虚拟局域网（utun/ipsec/ppp 等）已识别为可用；纯蜂窝无隧道仍走离线页；离线页「再试一次」可强制尝试 SMB；
 - 正式上架前需审查 LGPL（MobileVLCKit/libsmb2）合规。
 
 ## 数据位置与卸载
