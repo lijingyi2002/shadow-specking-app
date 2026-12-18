@@ -59,6 +59,7 @@ struct ParentView: View {
                         LabeledContent("当前 NAS", value: "\(settings.host):\(settings.port)/\(settings.shareName)")
                         LabeledContent("起始目录", value: settings.initialPath)
                         LabeledContent("版本", value: versionText)
+                        LabeledContent("VLC 库", value: "VLCKit 3.7.2 / libvlc 3.0.23")
                     } header: {
                         Text("信息")
                     }
