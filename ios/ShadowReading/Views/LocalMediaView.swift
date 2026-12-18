@@ -98,17 +98,29 @@ struct LocalMediaView: View {
                 Task { await handleImport(result) }
             }
             .task {
+                let env = ProcessInfo.processInfo.environment
+                if env["SMR_LOCAL_CLEANUP"] == "1" {
+                    // 清理本地 A/B 临时素材（ab-* / mini-test.*），不动用户导入的视频。
+                    let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+                    for file in files where file.lastPathComponent.hasPrefix("ab-") || file.lastPathComponent.hasPrefix("mini-test") {
+                        try? FileManager.default.removeItem(at: file)
+                    }
+                }
                 load()
-                if ProcessInfo.processInfo.environment["SMR_AUTOOPEN_LOCAL"] == "1", selected == nil, let first = items.first {
-                    Diagnostics.log("auto open local \(first.name) engine=\(first.videoURL.pathExtension)")
-                    selected = PlaybackItem(
-                        title: first.name,
-                        videoPath: first.videoURL.path,
-                        subtitlePath: first.subtitleURL?.path,
-                        streamURL: first.videoURL,
-                        size: first.size,
-                        localSubtitleURL: first.subtitleURL
-                    )
+                if env["SMR_AUTOOPEN_LOCAL"] == "1", selected == nil {
+                    let filter = env["SMR_AUTOOPEN_LOCAL_NAME"]
+                    let pick = filter.flatMap { name in items.first { $0.name.localizedCaseInsensitiveContains(name) } } ?? items.first
+                    if let first = pick {
+                        Diagnostics.log("auto open local \(first.name) engine=\(first.videoURL.pathExtension)")
+                        selected = PlaybackItem(
+                            title: first.name,
+                            videoPath: first.videoURL.path,
+                            subtitlePath: first.subtitleURL?.path,
+                            streamURL: first.videoURL,
+                            size: first.size,
+                            localSubtitleURL: first.subtitleURL
+                        )
+                    }
                 }
             }
             .fullScreenCover(item: $selected) { item in

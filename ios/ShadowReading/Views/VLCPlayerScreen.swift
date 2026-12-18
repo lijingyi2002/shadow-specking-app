@@ -67,8 +67,22 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
             resumedFrom = record.position
         }
         subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
+        subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
         player.play()
         player.rate = rate
+        // VLCKit 3.7.5：本地 MP4/MKV 全新起播（无历史/无初始 Seek）时，视频输出可能停在黑帧，
+        // 直到发生一次 Seek 才恢复；这里在起播 0.5s 后做一次极小 Seek 作为兼容处理。
+        if item.initialSeekTime == nil, resumedFrom == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self,
+                      self.currentTime < 1.0,
+                      !self.awaitingReplay,
+                      self.pendingNavigationIndex == nil,
+                      self.favoriteJumpLineIndex == nil else { return }
+                Diagnostics.log("VLC prime seek")
+                self.rawSeek(to: 0.01)
+            }
+        }
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.pollTime() }
         }
@@ -1134,7 +1148,9 @@ struct VLCPlayerScreen: View {
     private var videoPane: some View {
         ZStack(alignment: .bottom) {
             Color.black
-            VLCPlayerView(player: model.player)
+            VLCPlayerView(player: model.player) {
+                model.start()
+            }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture { model.togglePlay() }

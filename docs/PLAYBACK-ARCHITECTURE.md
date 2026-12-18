@@ -67,7 +67,8 @@
 
 | 风险 | 现状/影响 | 应对 |
 | --- | --- | --- |
-| MP4 在 VLC 下的体验 | 尚未真机 A/B；启动、seek、自动暂停、暂停态时间需验证 | `SMR_PLAYBACK_ENGINE=vlc` 开关对比；不通过不切默认 |
+| MP4 在 VLC 下的体验 | 本地 A/B 已做：画面/自动暂停正常；**全新起播首帧黑屏**（黑到一次 Seek）已用 prime Seek 修复；SMB MP4、4K 仍待 NAS 回归 | `SMR_PLAYBACK_ENGINE=vlc` 开关对比；不通过不切默认；适配层 prime Seek |
+| VLC 首帧黑屏 | 本地 MP4/MKV 全新起播（无历史/无初始 Seek）视频输出停在黑帧；0.3s 延迟不够、0.8s 延迟/0.5s prime Seek 可恢复；仅 layout/window-ready 不够 | 适配层在 0.5s 后做极小 Seek（已实现）；SMB/4K 也要回归；跟踪 VLCKit 4.0 |
 | 已有功能回归 | 自动暂停/跳句/收藏/录音/续播/翻译/词汇/遮条/本地视频/快捷键 | 以 v0.9.5 为基线逐项回归 + 压力测试；保留 AVPlayer 回退 |
 | VLCKit 版本 | 已升 3.7.5；4.0 alpha 不用于正式版 | 3.7.5 单独回归 MKV；4.0 只观察 |
 | 系统能力 | 无 PiP/AirPlay；当前未实现，无现有回归 | 已确认短期不需要；若以后要，评估 4.0 或保留 AVPlayer |
@@ -81,7 +82,12 @@
 
 - **Phase 0 基线**：NAS 可用后录制 v0.9.5 MP4/MKV 的自动暂停、跳句、收藏、录音基线；补 MP4 压力测试。（待 NAS）
 - **Phase 1 VLCKit 3.7.5**：✅ 已升级、构建成功（libvlc 3.0.24）；真机本地回归待解锁验证。
-- **Phase 2 A/B 开关**：✅ `SMR_PLAYBACK_ENGINE=vlc|avplayer` 已加；本地 `demo.mp4` + `mini-test.mkv` 自动打开入口已加（`SMR_DEBUG_LOCAL=1`、`SMR_AUTOOPEN_LOCAL=1`）；设备锁屏中，真机本地回归待做（模拟器不可用）。
+- **Phase 2 A/B 开关与本地验证**：✅ `SMR_PLAYBACK_ENGINE=vlc|avplayer` 已加；真机本地 A/B 完成：
+  - 全新 MP4 `demo`：AVPlayer 画面正常、自动暂停 6.00s；VLC 3.7.5 画面/自动暂停正常（加 prime Seek 后），未加时全新起播黑屏；
+  - 全新 MKV `mini-test`：VLC 3.7.5 加 prime Seek 后画面正常、自动暂停 3.03s；
+  - prime Seek 修法：起播 0.5s 后 `rawSeek(0.01)`（无历史/无初始 Seek 时），延迟 0.3s 不够、0.8s 可行但更慢；
+  - 证据：`docs/evidence/ab-mp4-avplayer.png`、`ab-mp4-vlc-final.png`、`ab-mkv-vlc375-final.png`；
+  - 待 NAS：SMB MP4、4K HEVC、跳句/收藏/录音交互回归。
 - **Phase 3 统一 Session + 单播放器 UI**：`PlaybackSession` 已实现 + 76 条纯逻辑测试通过；尚未接入播放器 UI（待 A/B 通过后做）。
 - **Phase 4 删除 AVPlayer 路径**：待 Phase 3 全量回归后；回滚依赖 `v0.9.5` tag。
 
