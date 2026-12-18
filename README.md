@@ -2,7 +2,7 @@
 
 > 面向青少年的英语影子跟读 App：iPad 原生 SwiftUI + KMP 共享核心；直连 NAS（SMB）或本地视频，支持 MKV/HEVC/Opus、自动暂停、双语字幕、录音跟读、句子收藏与词汇学习。
 
-当前版本：**v0.9.5**（本地/待验收版本以仓库 tag 为准）
+当前版本：**v0.9.6**（本地/待验收版本以仓库 tag 为准）
 
 ![首页](docs/evidence/home-favorites-v095b.png)
 ![收藏句子](docs/evidence/favorites-list-v095b.png)
@@ -147,6 +147,7 @@ xcrun devicectl device process launch --device <UDID> \
 ## 已知问题 / 待验证
 
 - **I-001**：MP4（AVPlayer）偶发跳转异常；VLC-only 迁移会评估是否直接移除 AVPlayer 路径（Phase 3/4 待定）；
+- 网络：VPN/虚拟局域网（utun/ipsec/ppp 等）已识别为可用；纯蜂窝无隧道仍走离线页；离线页「再试一次」可强制尝试 SMB（v0.9.6）；
 - **I-008**：无 WLAN 后台看门狗崩溃已按崩溃栈修复（v0.9.4+），待用户真机“拿出 WLAN → 最小化 → 再打开”验证；
 - `Q` 按住录音尚未用外接键盘验收；
 - MKV 字幕仅支持 `S_TEXT/UTF8`；ASS/PGS/图像字幕、字幕轨选择未做；
