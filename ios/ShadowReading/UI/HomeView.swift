@@ -149,6 +149,9 @@ struct HomeView: View {
             offline = true
             loading = false
             loadError = nil
+            if ProcessInfo.processInfo.environment["SMR_DEBUG_LOCAL"] == "1" {
+                showLocal = true
+            }
             Diagnostics.log("home load skipped: offline forced=\(forcedOffline) hasPath=\(network.hasPath)")
             return
         }
@@ -195,6 +198,9 @@ struct HomeView: View {
             }
             if ProcessInfo.processInfo.environment["SMR_DEBUG_FAVORITES"] == "1", !showFavorites {
                 showFavorites = true
+            }
+            if ProcessInfo.processInfo.environment["SMR_DEBUG_LOCAL"] == "1", !showLocal {
+                showLocal = true
             }
             let env = ProcessInfo.processInfo.environment
             if env["SMR_AUTOOPEN_FAVORITE"] == "1", !autoFavoriteOpened {

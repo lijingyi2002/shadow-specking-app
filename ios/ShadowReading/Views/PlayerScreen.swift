@@ -3,28 +3,6 @@ import AVKit
 import SwiftUI
 import Translation
 
-enum PlaybackMode: String, CaseIterable {
-    case autoPause
-    case continuous
-    case loopSentence
-
-    var title: String {
-        switch self {
-        case .autoPause: return "自动暂停"
-        case .continuous: return "连续播放"
-        case .loopSentence: return "单句循环"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .autoPause: return "pause.circle"
-        case .continuous: return "play.circle"
-        case .loopSentence: return "repeat.1.circle"
-        }
-    }
-}
-
 @MainActor
 final class PlayerViewModel: ObservableObject {
     let item: PlaybackItem
@@ -702,6 +680,7 @@ struct PlayerScreen: View {
             await model.translateWithApple(session)
         }
         .task {
+            Diagnostics.log("engine AVPlayer item=\(model.item.title) path=\(model.item.videoPath)")
             await model.load()
             await model.prepareResume()
             model.play()

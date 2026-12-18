@@ -14,6 +14,12 @@ struct PlaybackItem: Identifiable {
     let initialSeekTime: Double?
 
     var needsVLC: Bool {
+        // A/B 调试：SMR_PLAYBACK_ENGINE=vlc 强制走 VLCKit（用于验证 MP4 走 VLC）；=avplayer 强制 AVPlayer。
+        switch ProcessInfo.processInfo.environment["SMR_PLAYBACK_ENGINE"]?.lowercased() {
+        case "vlc": return true
+        case "avplayer": return false
+        default: break
+        }
         let ext = (videoPath as NSString).pathExtension.lowercased()
         return ["mkv", "webm", "avi", "ts", "m2ts", "flv", "wmv"].contains(ext)
     }

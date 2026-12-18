@@ -97,7 +97,20 @@ struct LocalMediaView: View {
             ) { result in
                 Task { await handleImport(result) }
             }
-            .task { load() }
+            .task {
+                load()
+                if ProcessInfo.processInfo.environment["SMR_AUTOOPEN_LOCAL"] == "1", selected == nil, let first = items.first {
+                    Diagnostics.log("auto open local \(first.name) engine=\(first.videoURL.pathExtension)")
+                    selected = PlaybackItem(
+                        title: first.name,
+                        videoPath: first.videoURL.path,
+                        subtitlePath: first.subtitleURL?.path,
+                        streamURL: first.videoURL,
+                        size: first.size,
+                        localSubtitleURL: first.subtitleURL
+                    )
+                }
+            }
             .fullScreenCover(item: $selected) { item in
                 if item.needsVLC {
                     VLCPlayerScreen(item: item, settings: settings, client: nil)

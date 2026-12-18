@@ -34,6 +34,7 @@
 		7A5E80002DC55AC42565E377 /* SRTParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2C8098CE7DDEB6BA86D333 /* SRTParser.swift */; };
 		7B57BE2DCB983BC8D169A5F9 /* SubtitleSegmenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ECAB7454BEA31036A19E5D1 /* SubtitleSegmenter.swift */; };
 		8BF3A2CE9FBDF1AC2EBA9DC5 /* SharedSRT.swift in Sources */ = {isa = PBXBuildFile; fileRef = 718D6DCD5ADA920C4527BC69 /* SharedSRT.swift */; };
+		8D4567F2F9ECAF099C15355D /* PlaybackSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C023F174E583C9A1598401 /* PlaybackSession.swift */; };
 		91B4E22A746DAE6605125673 /* SMBClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56BEC93671B5A3BAAB875B17 /* SMBClient.swift */; };
 		A0CF1917E6D762026FA28489 /* VocabularyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A7D8D8E4404EBB12DCB0479 /* VocabularyStore.swift */; };
 		A2DFD760282242226FA19DD4 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5172AB40013442511AEDD54 /* SettingsStore.swift */; };
@@ -121,6 +122,7 @@
 		D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MKVSubtitleExtractor.swift; sourceTree = "<group>"; };
 		DAB6922797549510A8F1D71F /* SRTCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SRTCore.framework; path = ../core/build/bin/iosArm64/debugFramework/SRTCore.framework; sourceTree = "<group>"; };
 		DE9D223A216D45C5DE6B8F20 /* VocabularySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularySheet.swift; sourceTree = "<group>"; };
+		E3C023F174E583C9A1598401 /* PlaybackSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSession.swift; sourceTree = "<group>"; };
 		F9AEC476137CD08E73146C7F /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		FCCC20BD9BE93C45701BBD98 /* PlayerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerScreen.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -233,6 +235,7 @@
 				9BBC52F3CA5C5AE4F0BB47B8 /* VLCPlayerView.swift */,
 				ACF580F9266357284CD7B78F /* VLCProbe.swift */,
 				8A7D8D8E4404EBB12DCB0479 /* VocabularyStore.swift */,
+				AD499F6F9A25BE53D6580DDB /* Playback */,
 				91CE1F469B991C2AD499EECB /* Player */,
 				4F43E943F06D5BCBEF3CBBB9 /* SMB */,
 				7CA730FFE9E3F987C1254AC3 /* UI */,
@@ -258,6 +261,14 @@
 				DAB6922797549510A8F1D71F /* SRTCore.framework */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		AD499F6F9A25BE53D6580DDB /* Playback */ = {
+			isa = PBXGroup;
+			children = (
+				E3C023F174E583C9A1598401 /* PlaybackSession.swift */,
+			);
+			path = Playback;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -357,6 +368,7 @@
 				D26247A7CD5AAFBCBC34A7B0 /* ParentView.swift in Sources */,
 				278B5BAD3670BA85A3A7FD7B /* PlaybackHistoryStore.swift in Sources */,
 				FA248BE0870102B210B198A5 /* PlaybackLauncher.swift in Sources */,
+				8D4567F2F9ECAF099C15355D /* PlaybackSession.swift in Sources */,
 				04F2E3BB0BB32D77C5C2992B /* PlayerLayerView.swift in Sources */,
 				5953E7FD647FB40369D09F49 /* PlayerScreen.swift in Sources */,
 				39213C5B40CB2759F8D7B6C1 /* RecorderController.swift in Sources */,

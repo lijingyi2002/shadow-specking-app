@@ -13,3 +13,5 @@ media/
 test_source/
 .tmp/
 vendor/MobileVLCKit.framework/
+
+vendor/.vlc-version

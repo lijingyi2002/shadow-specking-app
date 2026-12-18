@@ -21,7 +21,8 @@
 - 剧集标题：文件名自带标题才显示（如 LoveMonster `S01E01. Sharing_With_Others_Day`）；Bluey 仅 `Bluey-01x01.mkv`，显示「第 1 集 / S1E01」，不伪造标题。
 
 ### 播放与学习
-- MP4/MOV：AVPlayer；MKV/WebM/HEVC/Opus：MobileVLCKit；
+- MP4/MOV：当前 AVPlayer；MKV/WebM/HEVC/Opus：MobileVLCKit **3.7.5**（libvlc 3.0.24）；
+- 正在迁移到 VLC-only（一个引擎/一套学习逻辑）；设计、风险与阶段进度见 [`docs/PLAYBACK-ARCHITECTURE.md`](docs/PLAYBACK-ARCHITECTURE.md)；
 - 播放器内通过 App 本地 HTTP Range 服务读取 SMB（2MB 分块 + Range 缓存）；
 - 逐句台本（共用 `TranscriptPane`）：点句跳转、上下句、当前句高亮、中英显示切换、一键关字幕；
 - 自动暂停：句尾暂停 + 空格/点击重播；支持自动暂停 / 连续播放 / 单句循环；
@@ -76,10 +77,12 @@ ios/                    SwiftUI iPad App + XcodeGen 工程
     UI/                 首页 HomeView、节目页 ShowPage、家长 ParentView、收藏 FavoritesView、
                         主题 BrandTheme、缩略图 ThumbnailStore、NASLibrary、PlaybackLauncher、
                         NetworkMonitor、SMBClientKeeper
+    Playback/           PlaybackSession（引擎无关学习状态机，KMP-ready）
     Views/              PlayerScreen（AVPlayer）、VLCPlayerScreen（VLCKit）、TranscriptPane、
                         BrowserView、LocalMediaView、SettingsView、VocabularyLibraryView、...
     RecorderController.swift  跟读录音（按句存储/回放/迁移）
     FavoriteSentenceStore.swift  句子收藏 JSON 存储
+tests/                  PlaybackSessionTests（纯逻辑）
     Player/LocalRangeServer.swift
     SMB/SMBClient.swift + AMSMB2（vendor）
 vendor/AMSMB2           SMB2 依赖（已提交）
@@ -96,9 +99,10 @@ docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/
 
 ```bash
 ./scripts/bootstrap.sh          # XcodeGen + JDK 21 + Gradle + impacket
-./scripts/bootstrap-vlc.sh      # MobileVLCKit（约 94MB，仓库不提交）
+./scripts/bootstrap-vlc.sh      # MobileVLCKit 3.7.5（约 94MB，仓库不提交）
 ./scripts/build-core.sh         # 编译 KMP SRT/Vocab framework
 ./scripts/generate-xcode.sh     # 生成 Xcode 工程
+./scripts/test-playback-session.sh  # PlaybackSession 纯逻辑测试（76 项，不依赖 NAS/设备）
 xcodebuild -project ios/ShadowReading.xcodeproj -scheme ShadowReading \
   -configuration Debug -destination 'platform=iOS,id=<UDID>' \
   -derivedDataPath ios/DerivedData -allowProvisioningUpdates build
@@ -125,7 +129,9 @@ xcrun devicectl device process launch --device <UDID> \
 | `SMR_AUTOPLAY=1` + `SMR_AUTOPLAY_NAME=...` | 启动后自动打开匹配视频 |
 | `SMR_AUTOSHOW_NAME=Bluey` | 自动进入匹配的节目页 |
 | `SMR_NAV_STRESS=1` + `SMR_NAV_STRESS_MODE=next\|prev\|multi\|autopause` + `SMR_NAV_STRESS_COUNT` | 导航/自动暂停压力测试，写 `Documents/navigation-stress.log` |
-| `SMR_AUTOOPEN_FAVORITE=1` | 自动打开第一条收藏句子（测试跳转） |
+| `SMR_AUTOOPEN_FAVORITE=1` + `SMR_AUTOOPEN_FAVORITE_INDEX` | 自动打开指定收藏句子（测试跳转） |
+| `SMR_PLAYBACK_ENGINE=vlc\|avplayer` | A/B 调试：强制所有视频走 VLC 或 AVPlayer（默认 MP4=AVPlayer、MKV=VLC） |
+| `SMR_DEBUG_LOCAL=1` + `SMR_AUTOOPEN_LOCAL=1` | 打开本地视频页并自动播放第一个本地视频（无需 NAS，配合 `SMR_PLAYBACK_ENGINE` 做 A/B） |
 | `SMR_DEBUG_OFFLINE=1` | 强制离线首页（测试离线 UI） |
 | `SMR_DEBUG_SETTINGS=1` / `SMR_DEBUG_PARENT=1` / `SMR_DEBUG_FAVORITES=1` | 直接打开设置/家长/收藏页调试截图 |
 | `SMR_AUTOTRANSLATE=1` | 自动触发 Apple 翻译 |
@@ -135,11 +141,12 @@ xcrun devicectl device process launch --device <UDID> \
 - MKV 自动暂停：Bluey S1E01（外挂/内嵌）12/12、S1E02 12/12、S1E03 12/12；S3E01 4K 重测 12/12；`next` 20 次 0 MISMATCH；
 - 录音：四句分别存为 `line-42/45/48/50.m4a`，回放日志逐句匹配；串句问题修复见 `docs/ISSUES.md` I-007；
 - 收藏句子：连续两句（5:33 / 5:36）分别跳到各自句首并回到句首暂停（`MP4 autopause favorite line=51 rewind=333.10`、`line=52 rewind=336.30`）；VLC `initial pending idx=2 target=7.47` → `autopause favorite line=2 rewind=7.49`，时间显示 7.5s；
+- 播放架构迁移：VLCKit 已升 3.7.5；`PlaybackSession` 纯逻辑测试 76/76 通过；MP4 走 VLC 的 A/B 开关与本地视频测试入口已就绪（真机本地回归待解锁）；
 - 离线/看门狗：强制离线立即降级；不可达 12 秒超时；后台切换进程存活；崩溃根因见 `docs/ISSUES.md` I-008（0x8BADF00D，AMSMB2 同步析构）。
 
 ## 已知问题 / 待验证
 
-- **I-001**：MP4（AVPlayer）偶发跳转异常，待加 AVPlayer 压力测试后修；
+- **I-001**：MP4（AVPlayer）偶发跳转异常；VLC-only 迁移会评估是否直接移除 AVPlayer 路径（Phase 3/4 待定）；
 - **I-008**：无 WLAN 后台看门狗崩溃已按崩溃栈修复（v0.9.4+），待用户真机“拿出 WLAN → 最小化 → 再打开”验证；
 - `Q` 按住录音尚未用外接键盘验收；
 - MKV 字幕仅支持 `S_TEXT/UTF8`；ASS/PGS/图像字幕、字幕轨选择未做；

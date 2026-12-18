@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# 下载 MobileVLCKit 3.7.2 并把设备 slice 放到 vendor/MobileVLCKit.framework。
+# 下载 MobileVLCKit 3.7.5（稳定 3.x）并把设备 slice 放到 vendor/MobileVLCKit.framework。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/vendor/MobileVLCKit.framework"
-if [ -d "$OUT" ]; then
-  echo "已存在: $OUT"
+VERSION="3.7.5"
+MARKER="$ROOT/vendor/.vlc-version"
+if [ -d "$OUT" ] && [ -f "$MARKER" ] && [ "$(cat "$MARKER")" = "$VERSION" ]; then
+  echo "已存在: $OUT ($VERSION)"
   exit 0
 fi
-URL='https://downloads.videolan.org/pub/cocoapods/prod/MobileVLCKit-3.7.2-3e42ae47-79128878.tar.xz'
-SIZE=263809788
-WORK="$ROOT/.tools/vlc"
+URL='https://downloads.videolan.org/pub/cocoapods/prod/MobileVLCKit-3.7.5-a213fd11-6de05adc.tar.xz'
+SIZE=232853416
+WORK="$ROOT/.tools/vlc-$VERSION"
 mkdir -p "$WORK"
 if [ ! -f "$WORK/MobileVLCKit.tar.xz" ]; then
-  echo "下载 MobileVLCKit (~252MB)..."
+  echo "下载 MobileVLCKit $VERSION (~222MB)..."
   workers=16
   chunk=$(( (SIZE + workers - 1) / workers ))
   for i in $(seq 0 $((workers-1))); do
@@ -25,6 +27,8 @@ fi
 rm -rf "$WORK/extracted"
 mkdir -p "$WORK/extracted"
 tar -xf "$WORK/MobileVLCKit.tar.xz" -C "$WORK/extracted"
+rm -rf "$OUT"
 mkdir -p "$ROOT/vendor"
 cp -R "$WORK/extracted/MobileVLCKit-binary/MobileVLCKit.xcframework/ios-arm64_armv7_armv7s/MobileVLCKit.framework" "$OUT"
-echo "完成: $OUT（LGPL-2.1，注意合规）"
+echo "$VERSION" > "$MARKER"
+echo "完成: $OUT（$VERSION，LGPL-2.1，注意合规）"
