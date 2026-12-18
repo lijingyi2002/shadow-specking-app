@@ -108,7 +108,8 @@
     - 本地全新 MP4（延迟 0.8s 规避 vout 失败）+ 挡条显示正常；AVPlayer 回退正常；
     - 4K MKV（YP-4KU）可正常出画面；首次内嵌字幕提取仍慢（已知限制，autopause 需等待字幕/缓存）；
     - VPN/虚拟局域网下首页与 NAS 加载正常（v0.9.6 热修已合并）。
-  - 待用户验收项：录音、翻译/词汇、挡条设置面板、4K 字幕提取完成后的自动暂停、长时播放/耗电；通过后进入 Phase 4。
+  - 2026-12-18 追加修复：往回跳 pending 被旧时间清掉（I-013，`pendingIsInitial` + 显式 `.rewind` 动作）、VLC 音频会话中断处理与慢供流诊断（I-014，待用户复测中段无声）；
+  - 待用户验收项：录音、翻译/词汇、挡条设置面板、4K 字幕提取完成后的自动暂停、长时播放/耗电、音频中段无声复测；通过后进入 Phase 4。
 - **Phase 4 删除 AVPlayer 路径**：待用户验收后执行；删除 `LegacyAVPlayerScreen`/`LegacyAVPlayerViewModel` 与 `needsVLC` 分支，回滚依赖 tag。
 
 ## 5. 测试入口

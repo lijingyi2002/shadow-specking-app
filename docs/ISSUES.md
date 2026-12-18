@@ -57,6 +57,29 @@
   - 正常联网启动：`smb client retained count=1`、`home load ok`。
 - 待用户真机验证：拿离 WLAN → 打开 App（应显示离线页）→ 最小化一段时间 → 重新打开；再开回 WLAN 确认自动恢复。
 
+## I-013：从靠后句子往回跳被旧时间清 pending / 误判收藏回句首（dev/vlc-only 已修）
+
+- 现象（2026-12-18 用户）：播放 S01E03 停在 5:55（line54）后，往回跳到其他句（如 2:39），马上又自动暂停回 5:55。
+- 根因：
+  1. Session 的“越界回退”在跳句 Seek 落地前看到旧时间 355s，远大于目标 159s，误判越界清掉 pending 并恢复 line54；
+  2. 随后正常句尾暂停被适配层用“目标时间 < 当前时间 - 0.2s”误判成收藏回句首（日志 `favorite rewind applied time=165.80`）。
+- 修复：
+  - 越界回退仅用于启动初始定位（`pendingIsInitial`）；跳句（含往回跳）只等待目标到达或超时；
+  - 收藏回句首改为 Session 显式 `.rewind(time)` 动作，不再靠时间推断；VLC 适配层只对 `.rewind` 做延迟 Seek；
+  - 用户手动跳句/拖动/重播时清掉 `resumedFrom`，避免残留“已从 5:55 继续”横幅；
+  - 新增往回跳单测（旧时间 338.8 → 跳 line0，pending 不被清）。
+- 验证：S01E03 从 5:55 line54 调 `seekToLine(19)` → 正常落到 2:39 line19，自动暂停在 2:45（`autopause line=19 end=165.80`），不再出现 line54 回弹；纯逻辑测试 87/87；证据 `docs/evidence/backjump-debug2.png`。
+
+## I-014：VLC 默认播放 MP4 时句子中段偶发无声（待用户复测）
+
+- 报告：2026-12-18 用户反馈 MP4 句子中间几秒没有声音、前后有声音；Phase 3 将 MP4 默认从 AVPlayer 切到 VLC 后出现。
+- 已做：
+  - VLC 模型补 `AVAudioSession` 配置（`.playback`/`.moviePlayback` + active），与旧 AVPlayer 路径一致；
+  - 监听 `AVAudioSession.interruptionNotification`：中断时暂停视频，`shouldResume` 时恢复；记录 `audio interruption began/ended`、`audio route changed`；
+  - VLC 状态变化日志 `VLC state=...`；`LocalRangeServer` 慢块日志 `range slow ...`（SMB 读取 ≥0.4s 或单次 Range ≥1s）；
+  - 本地连续播放 24s 未出现慢块/缓冲/中断日志（尚不能复现中段无声）。
+- 待用户复测：若仍有中段无声，请确认视频是否同时停住、是否发生在通知/系统音之后、本地视频是否也有、`SMR_PLAYBACK_ENGINE=avplayer` 回退是否正常；用新日志定位。
+
 ## I-012：VLC 接入 PlaybackSession 后暂停态高亮滚动（dev/vlc-only 已修）
 
 - 现象：自动暂停压力测试失败（2/3）：暂停后下一帧 `isPlaying=false`，Session 仍按 60ms 边界容差计算索引，把高亮从目标句滚到下一句并清掉 `awaitingReplay`。

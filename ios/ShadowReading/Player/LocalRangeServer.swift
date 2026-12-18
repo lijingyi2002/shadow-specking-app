@@ -216,7 +216,9 @@ final class LocalRangeServer {
     /// 按 2MB 对齐块读取并发送；读过的块缓存起来，Seek/重播时不再重复走 SMB。
     private func streamBody(connection: NWConnection, source: Source, start: Int64, end: Int64) async throws {
         let chunkSize = RangeCache.chunkSize
+        let rangeStart = Date()
         var cursor = start
+        var slowChunks: [String] = []
         while cursor <= end {
             let chunkStart = (cursor / chunkSize) * chunkSize
             let chunkEnd = min(chunkStart + chunkSize - 1, source.size - 1)
@@ -224,10 +226,15 @@ final class LocalRangeServer {
             if let cached = source.cache.get(chunkStart) {
                 chunk = cached
             } else {
+                let fetchStart = Date()
                 let fetched = try await source.client.read(
                     path: source.path,
                     range: chunkStart..<(chunkEnd + 1)
                 )
+                let fetchDuration = Date().timeIntervalSince(fetchStart)
+                if fetchDuration >= 0.4 {
+                    slowChunks.append(String(format: "%.0fMB:%.2fs", Double(chunkStart) / 1_048_576, fetchDuration))
+                }
                 if fetched.isEmpty { break }
                 source.cache.put(chunkStart, fetched)
                 chunk = fetched
@@ -237,6 +244,10 @@ final class LocalRangeServer {
             guard lower < upper, upper <= chunk.count else { break }
             try await send(chunk.subdata(in: lower..<upper), on: connection)
             cursor = min(end, chunkEnd) + 1
+        }
+        let totalDuration = Date().timeIntervalSince(rangeStart)
+        if totalDuration >= 1.0 || !slowChunks.isEmpty {
+            Diagnostics.log("range slow start=\(start) end=\(end) dur=\(String(format: "%.2f", totalDuration)) slow=[\(slowChunks.joined(separator: ","))]")
         }
     }
 

@@ -16,8 +16,22 @@ func check(_ condition: Bool, _ message: String, line: Int = #line) {
 
 func hasSeek(_ actions: [PlaybackAction], time: Double, precise: Bool? = nil, tol: Double = 0.001) -> Bool {
     actions.contains { action in
-        guard case .seek(let t, let p) = action else { return false }
-        return abs(t - time) <= tol && (precise == nil || p == precise)
+        switch action {
+        case .seek(let t, let p):
+            return abs(t - time) <= tol && (precise == nil || p == precise)
+        case .rewind(let t):
+            // 收藏回句首是精确 Seek；precise == false 时不匹配
+            return abs(t - time) <= tol && (precise == nil || precise == true)
+        default:
+            return false
+        }
+    }
+}
+
+func hasRewind(_ actions: [PlaybackAction], time: Double, tol: Double = 0.001) -> Bool {
+    actions.contains { action in
+        if case .rewind(let t) = action { return abs(t - time) <= tol }
+        return false
     }
 }
 
@@ -53,6 +67,7 @@ struct PlaybackSessionTests {
         testConsecutiveFavoriteLine52EarlyLanding()
         testVLCBoundaryFavoriteAtPreviousEnd()
         testSeekToLinePausesAtEndNotRewind()
+        testBackwardSeekNotClearedByOldTime()
         testHistoryResume()
         testOvershootFallback()
         testLoopAndContinuous()
@@ -98,7 +113,7 @@ struct PlaybackSessionTests {
 
         let actions = s.tick(time: 336.10, isPlaying: true, now: 3.0)
         check(hasPause(actions), "fav51: pauses after target line")
-        check(hasSeek(actions, time: 333.10, precise: true), "fav51: rewinds to line start + 20ms")
+        check(hasRewind(actions, time: 333.10) && hasSeek(actions, time: 333.10, precise: true), "fav51: rewinds to line start + 20ms")
         check(s.currentIndex == 1, "fav51: stays on line 1")
         check(s.favoriteJumpLineIndex == nil, "fav51: favorite jump consumed")
         check(s.awaitingReplay, "fav51: awaiting replay")
@@ -164,6 +179,24 @@ struct PlaybackSessionTests {
         check(hasPause(actions), "nav: pauses at end")
         check(!hasSeek(actions, time: 333.10), "nav: does NOT rewind to start")
         check(s.awaitingReplay, "nav: awaiting replay")
+    }
+
+    static func testBackwardSeekNotClearedByOldTime() {
+        let s = PlaybackSession()
+        s.load(lines: loveMonster)
+        // 当前停在靠后的 line 2（336.28-338.84），往回跳到 line 0（321.8）；Seek 落地前旧时间 338.8 不能把 pending 清掉。
+        _ = s.tick(time: 338.80, isPlaying: true, now: 0)
+        _ = s.seek(to: 338.80, now: 1)
+        let actions = s.seekToLine(0, now: 2)
+        check(hasSeek(actions, time: 321.81, precise: true) && hasPlay(actions), "back: seeks to line 0")
+        check(s.currentIndex == 0, "back: target index set immediately")
+        check(s.tick(time: 338.80, isPlaying: true, now: 2.1) == [], "back: old time does not clear pending")
+        check(s.pendingNavigationIndex == 0, "back: pending kept while old time is far ahead")
+        check(s.currentIndex == 0, "back: not rolled back to stale line")
+        check(s.tick(time: 321.90, isPlaying: true, now: 2.3) == [], "back: seek lands, pending clears")
+        check(s.pendingNavigationIndex == nil, "back: pending cleared after landing")
+        check(s.currentIndex == 0, "back: line 0 active")
+        check(s.tick(time: 327.60, isPlaying: true, now: 4.0).contains(.pause), "back: auto-pause at line 0 end")
     }
 
     static func testHistoryResume() {

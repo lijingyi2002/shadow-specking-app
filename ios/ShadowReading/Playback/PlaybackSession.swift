@@ -33,6 +33,8 @@ enum PlaybackSeekOrigin: Equatable {
 /// 会话要求播放引擎执行的动作；引擎适配层（VLCKit / 迁移期 AVPlayer）负责真正执行。
 enum PlaybackAction: Equatable {
     case seek(time: Double, precise: Bool)
+    /// 收藏跳转播完后精确回句首（VLC 适配层需要延迟 Seek 并锁 UI 时间）。
+    case rewind(time: Double)
     case play
     case pause
     case setAwaitingReplay(Bool)
@@ -77,6 +79,8 @@ final class PlaybackSession {
 
     private var subtitleOffset: Double = 0
     private var pendingDeadline: TimeInterval?
+    /// 仅“启动初始定位”允许越界回退；跳句/往回跳时 Seek 落地前看到的旧时间可能远大于目标，不能据此清 pending。
+    private var pendingIsInitial = false
     private var graceUntil: TimeInterval?
     private var lastSubtitleTime: Double?
 
@@ -107,6 +111,7 @@ final class PlaybackSession {
         pendingNavigationIndex = nil
         pendingSeekTarget = nil
         pendingDeadline = nil
+        pendingIsInitial = false
         graceUntil = nil
         lastSubtitleTime = nil
     }
@@ -184,10 +189,12 @@ final class PlaybackSession {
             pendingNavigationIndex = resolved
             pendingSeekTarget = target
             pendingDeadline = now + config.pendingTimeout
+            pendingIsInitial = true
         } else {
             pendingNavigationIndex = nil
             pendingSeekTarget = nil
             pendingDeadline = nil
+            pendingIsInitial = false
         }
         return [.seek(time: target, precise: precise), .play]
     }
@@ -203,6 +210,7 @@ final class PlaybackSession {
         pendingNavigationIndex = index
         pendingSeekTarget = target
         pendingDeadline = now + config.pendingTimeout
+        pendingIsInitial = false
         return [.seek(time: target, precise: true), .play]
     }
 
@@ -225,6 +233,7 @@ final class PlaybackSession {
         pendingNavigationIndex = nil
         pendingSeekTarget = nil
         pendingDeadline = nil
+        pendingIsInitial = false
         favoriteJumpLineIndex = nil
         graceUntil = nil
         lastSubtitleTime = nil
@@ -256,15 +265,19 @@ final class PlaybackSession {
                 pendingNavigationIndex = nil
                 pendingSeekTarget = nil
                 pendingDeadline = nil
+                pendingIsInitial = false
                 currentIndex = pending
                 graceUntil = now + config.graceDuration
                 lastSubtitleTime = time - subtitleOffset
                 return []
             }
-            if time > target + config.pendingOvershootWindow {
+            if pendingIsInitial, time > target + config.pendingOvershootWindow {
+                // 仅启动初始定位：Seek 明显越过目标时放弃 pending；跳句不能走这里
+                // （往回跳时 Seek 落地前旧时间远大于目标，会被误判为越界）。
                 pendingNavigationIndex = nil
                 pendingSeekTarget = nil
                 pendingDeadline = nil
+                pendingIsInitial = false
                 favoriteJumpLineIndex = nil
                 currentIndex = lineIndex(at: time - subtitleOffset)
                 lastSubtitleTime = time - subtitleOffset
@@ -275,6 +288,7 @@ final class PlaybackSession {
                 pendingNavigationIndex = nil
                 pendingSeekTarget = nil
                 pendingDeadline = nil
+                pendingIsInitial = false
                 currentIndex = pending
                 graceUntil = now + config.graceDuration
                 lastSubtitleTime = time - subtitleOffset
@@ -354,7 +368,7 @@ final class PlaybackSession {
         if rewindToStart {
             let target = max(0, start + config.rewindLead)
             favoriteJumpLineIndex = nil
-            actions.append(.seek(time: target, precise: true))
+            actions.append(.rewind(time: target))
             actions.append(.log("autopause favorite line=\(index) rewind=\(Self.fmt(target))"))
         } else {
             if time > end + config.autoPauseSeekThreshold {

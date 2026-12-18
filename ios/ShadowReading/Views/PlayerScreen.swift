@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import MobileVLCKit
 import Translation
@@ -44,6 +45,9 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     /// 首次定位目标（收藏/历史）；等播放真正开始（首次时间回调）后再 Seek，
     /// 避免 SMB MP4 起播未就绪时 player.time 被吞导致卡在 0.0s。
     private var pendingInitialTarget: Double?
+    private var audioObservers: [NSObjectProtocol] = []
+    private var wasPlayingBeforeInterruption = false
+    private var lastLoggedState: VLCMediaPlayerState?
     private var pollTimer: Timer?
     private var stressTask: Task<Void, Never>?
     private let lineBoundaryTolerance: Double = 0.06
@@ -67,22 +71,18 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     /// 执行 Session 产出的动作；VLC 的暂停态 Seek 特殊处理留在适配层。
     private func apply(_ actions: [PlaybackAction]) {
-        var pausedJustNow = false
         for action in actions {
             switch action {
             case .pause:
                 player.pause()
-                pausedJustNow = true
             case .play:
                 player.play()
                 player.rate = rate
             case .seek(let time, _):
-                if pausedJustNow, session.awaitingReplay, time < currentTime - 0.2 {
-                    // 收藏回句首：VLC pause 后立刻设置时间会被覆盖，延迟到暂停稳定后精确 Seek。
-                    rewindAfterPause(to: time)
-                } else {
-                    rawSeek(to: time)
-                }
+                rawSeek(to: time)
+            case .rewind(let time):
+                // 收藏回句首：VLC pause 后立刻设置时间会被覆盖，延迟到暂停稳定后精确 Seek。
+                rewindAfterPause(to: time)
             case .setAwaitingReplay:
                 break
             case .log(let message):
@@ -100,10 +100,49 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         rate = saved > 0 ? Float(saved) : 1.0
     }
 
+    /// 与旧 AVPlayer 路径保持一致：配置播放音频会话，并处理系统音频中断（通知/系统音/来电）。
+    /// VLCKit 不会像 AVPlayer 那样自动 pause/resume；若只中断音频，会出现“视频继续但中段没声音”。
+    private func configureAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback, options: [])
+        try? session.setActive(true)
+        guard audioObservers.isEmpty else { return }
+        let nc = NotificationCenter.default
+        audioObservers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let typeRaw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt ?? 0
+                let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+                if typeRaw == AVAudioSession.InterruptionType.began.rawValue {
+                    self.wasPlayingBeforeInterruption = self.player.isPlaying
+                    Diagnostics.log("audio interruption began playing=\(self.player.isPlaying) time=\(self.fmt(self.currentTime))")
+                    if self.player.isPlaying { self.player.pause() }
+                } else if typeRaw == AVAudioSession.InterruptionType.ended.rawValue {
+                    let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume)
+                    Diagnostics.log("audio interruption ended shouldResume=\(shouldResume) wasPlaying=\(self.wasPlayingBeforeInterruption) awaiting=\(self.awaitingReplay)")
+                    if shouldResume, self.wasPlayingBeforeInterruption, !self.awaitingReplay {
+                        self.player.play()
+                        self.player.rate = self.rate
+                    }
+                    self.wasPlayingBeforeInterruption = false
+                }
+            }
+        })
+        audioObservers.append(nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { note in
+            let reasonRaw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
+            Diagnostics.log("audio route changed reason=\(reasonRaw)")
+        })
+    }
+
+    deinit {
+        audioObservers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+
     /// 只执行一次：避免 SwiftUI 反复 init 时创建多个 VLC 播放器/提取任务。
     func start() {
         guard !started else { return }
         started = true
+        configureAudioSession()
         let media = VLCMedia(url: item.streamURL)
         media.addOption(":network-caching=1500")
         player.media = media
@@ -192,6 +231,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     func seek(to seconds: Double) {
         pausedRewindTime = nil
+        resumedFrom = nil
         let actions = session.seek(to: seconds, now: nowRef())
         apply(actions)
         syncFromSession()
@@ -224,6 +264,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     func seekToLine(_ line: SubtitleLine) {
         pausedRewindTime = nil
+        resumedFrom = nil
         guard let target = lines.firstIndex(where: { $0.id == line.id }) else { return }
         Diagnostics.log("seekToLine target=\(target) start=\(String(format: "%.2f", line.start))")
         let actions = session.seekToLine(target, now: nowRef())
@@ -233,6 +274,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     func jump(by offset: Int) {
         guard !lines.isEmpty else { return }
         pausedRewindTime = nil
+        resumedFrom = nil
         Diagnostics.log("jump offset=\(offset)")
         let actions = session.jump(by: offset, now: nowRef())
         apply(actions)
@@ -325,6 +367,10 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     private func handleStateChanged() {
         isPlaying = player.isPlaying
+        if lastLoggedState != player.state {
+            lastLoggedState = player.state
+            Diagnostics.log("VLC state=\(player.state.rawValue) playing=\(player.isPlaying) time=\(fmt(currentTime))")
+        }
         if player.state == .error {
             error = "VLC 播放失败（MKV/编码可能不受支持）"
             Diagnostics.log("VLC error state")
@@ -895,6 +941,18 @@ struct PlayerScreen: View {
                 maskEnabled = false
             }
             model.start()
+            if ProcessInfo.processInfo.environment["SMR_DEBUG_MODE"] == "continuous" {
+                model.mode = .continuous
+            }
+            if let raw = ProcessInfo.processInfo.environment["SMR_DEBUG_JUMP_LINE"], let idx = Int(raw) {
+                // 调试：等初始定位/自动暂停后往回跳到指定句，验证跳句不被旧时间清 pending。
+                Task { @MainActor [weak model] in
+                    try? await Task.sleep(nanoseconds: 9_000_000_000)
+                    guard let model, model.lines.indices.contains(idx) else { return }
+                    Diagnostics.log("debug jump line=\(idx) from=\(model.currentIndex) time=\(String(format: "%.2f", model.currentTime))")
+                    model.seekToLine(model.lines[idx])
+                }
+            }
             if ProcessInfo.processInfo.environment["SMR_AUTOTRANSLATE"] == "1" {
                 appleTranslationConfig = TranslationSession.Configuration(
                     source: Locale.Language(identifier: "en"),
