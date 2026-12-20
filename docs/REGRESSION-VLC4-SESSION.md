@@ -2,7 +2,7 @@
 
 - 日期：2026-12-20
 - 分支：`dev/vlc4-session`
-- 设备版本：0.9.8 (build 48)
+- 设备版本：0.9.8 (build 50)
 - 引擎：VLCKit 4.0 实验构建（2026-12-09，libvlc 4.0.0-dev Otto Chriek）
 - 设备：iPad Pro 11-inch 3rd gen，iPadOS 27.0.1
 - 主线：`main` 保持 v0.9.6（origin/main），尚未合并；`dev/vlc4-session` 作为后续主开发分支
@@ -33,7 +33,8 @@ VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力�
 | 暂停台本锁 | 自动暂停后间隔 6 秒截两张图 | 两张截图完全一致（230.4s、当前句不变），无滚动 |
 | 自动暂停句尾过冲 | 自然 SMB line0 / 最短句压力 | 自然 `end=5.20` → 暂停 5.189/5.317；压力过冲约 **0.13–0.16s**（修复前 0.5–2s）；本地文件精确 |
 | 锁屏后打开剧集 | 前台→锁屏一段时间→解锁→Love Monster 剧集 | build 43 可复现退出；build 44 用户复测通过 |
-| 后台恢复起播 | 后台 20 秒；后台 3 分钟，回前台自动打开 Bluey | build 48（VLCKit 20261217）状态 1→2、正常自动暂停，截图画面正常 |
+| 后台恢复起播 | 后台 20 秒；后台 3 分钟，回前台自动打开 Bluey | build 48 状态 1→2、正常自动暂停，截图画面正常 |
+| 锁屏监听失效恢复 | 后台主动停止 Range listener 模拟锁屏后端口失效，回前台自动打开新视频 | build 50 `range server reset for foreground` → `range listener state=ready` → `VLC state=1→2`，Range 请求正常 |
 
 ## 回归中发现并修复
 
@@ -61,13 +62,14 @@ VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力�
 - 修复：`SMBClientKeeper` 在 App 进入后台时把所有保留的 SMBClient 标记失效并断开（`invalidateForBackground`）；回前台后的 SMB 操作会重新 connect，不再复用旧连接。
 - 验证：build 44 用户按原路径复测无新问题。
 
-### 锁屏/后台恢复后起播黑屏（VLCKit 4 上游修复，build 48）
+### 锁屏/后台恢复后起播黑屏（已修复，build 49/50）
 
-- 现象：build 44/45 锁屏解锁后，剧集/字幕/SMB 元数据都可读，但新播放器停在 `VLC state=4`，无画面、无 Range 请求。
-- 根因：VLCKit 4 的 2026-12-09 构建不包含 vlc!11022（`VLCSampleBufferDisplay.m`：display layer 处于 Failed 且 `requiresFlushToResumeDecoding == NO` 时只报 permanent 不 flush）。VLCKit MR 433（2026-12-17 合并，issue #761）修复：`display layer failed, flushing`。`devicectl` 无法触达物理锁屏键；用 App 切换后台 3 分钟后新开视频复现链路做验证。
-- 修复：vendor VLCKit 4 更新到 `VLCKit-4.0-20261217-1231.zip`（Package.swift 指向的构建）；确认二进制字符串从 `display layer failed permanently` 变为 `display layer failed, flushing`；SMB 后台失效方案保留为 build 45 的“只标记失效、回前台新建 client”版本。
-- 自测：后台 20 秒、后台 3 分钟回前台自动打开 Bluey，均 `VLC state=1→2`、有 Range 请求、自动暂停正常，截图画面正常；VLC 日志出现 `display layer failed, flushing: Operation Interrupted`。
-- 备注：暂停中的旧播放器后台回来自动重播的测试会报 VLC input seek EOF，属于旧 input 的另一条路径；本次用户问题是解锁后新开视频，锁屏手动复测待确认。
+- 现象：build 44/45/48 锁屏解锁后，剧集/字幕/SMB 元数据都可读，但新播放器停在 `VLC state=4`，黑屏无画面。
+- 直接证据（build 48 VLC 错误日志）：`HTTP connection failure`、`connection error: Connection refused`、`cannot connect to localhost:49922`、`Your media can't be opened`。VLC 请求的 localhost 端口对应的 `LocalRangeServer` 监听在锁屏后已失效；`start()` 因 `started=true, port!=0` 一直返回旧端口，新视频 URL 指向死端口。
+- 修复：`LocalRangeServer.stop()` 清空 `started/port/sources`；`PlaybackLauncher.resetRangeServer()` 回前台时 stop 并置 nil；HomeView 收到 `.smrResumedFromBackground` 先重建 Range 服务再打开视频。SMB 仍按 build 45 在后台只标记失效、回前台新建 client。
+- 顺带：vendor VLCKit 4 更新到 2026-12-17 构建（包含 vlc!11022 display layer flush 修复，issue #761）并保留，但它不是本次黑屏的直接原因。
+- 自测：用 `SMR_DEBUG_STOP_RANGE_ON_BACKGROUND` 模拟锁屏后监听失效 + 自动打开视频；回前台日志 `range server reset for foreground` → `range listener state=ready` → `VLC state=1→2` → Range 请求正常 → 自动暂停。`devicectl` 不能触发物理锁屏键，锁屏本体仍需用户最后确认。
+- 备注：暂停中的旧播放器后台回来自动重播仍会遇到 VLC input seek EOF（旧 input 的另一条路径）；本次修复覆盖“解锁后新开视频”。
 
 ## 仍需手动确认
 

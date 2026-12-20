@@ -57,6 +57,10 @@ final class LocalRangeServer {
     func stop() {
         listener.cancel()
         started = false
+        port = 0
+        lock.lock()
+        sources.removeAll()
+        lock.unlock()
     }
 
     /// 注册一个 SMB 文件，返回给 AVPlayer 的 localhost URL。

@@ -28,6 +28,7 @@ struct RootView: View {
                 wasBackground = true
                 SMBClientKeeper.shared.markAllStale()
                 Diagnostics.log("smb clients marked stale for background")
+                NotificationCenter.default.post(name: .smrDidEnterBackground, object: nil)
             } else if phase == .active, wasBackground {
                 wasBackground = false
                 NotificationCenter.default.post(name: .smrResumedFromBackground, object: nil)
@@ -56,4 +57,5 @@ struct RootView: View {
 
 extension Notification.Name {
     static let smrResumedFromBackground = Notification.Name("smrResumedFromBackground")
+    static let smrDidEnterBackground = Notification.Name("smrDidEnterBackground")
 }

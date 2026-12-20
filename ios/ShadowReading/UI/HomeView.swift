@@ -69,12 +69,14 @@ struct HomeView: View {
                 )
             }
             .task {
-                if ProcessInfo.processInfo.environment["SMR_AUTOPLAY_ON_RESUME"] == "1" {
+                if ProcessInfo.processInfo.environment["SMR_AUTOPLAY_ON_RESUME"] == "1",
+                   ProcessInfo.processInfo.environment["SMR_AUTOPLAY_INITIAL"] != "1" {
                     autoOpened = true
                 }
                 await load()
             }
             .onReceive(NotificationCenter.default.publisher(for: .smrResumedFromBackground)) { _ in
+                launcher.resetRangeServer()
                 guard ProcessInfo.processInfo.environment["SMR_AUTOPLAY_ON_RESUME"] == "1" else { return }
                 autoOpened = false
                 Task {
@@ -83,6 +85,12 @@ struct HomeView: View {
                     } else {
                         await load(force: true)
                     }
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .smrDidEnterBackground)) { _ in
+                if ProcessInfo.processInfo.environment["SMR_DEBUG_STOP_RANGE_ON_BACKGROUND"] == "1" {
+                    Diagnostics.log("DEBUG stop range server on background")
+                    launcher.resetRangeServer()
                 }
             }
             .onChange(of: network.isConnected) { _, connected in

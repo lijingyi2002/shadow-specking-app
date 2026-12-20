@@ -27,6 +27,13 @@ final class PlaybackLauncher: ObservableObject {
         return next
     }
 
+    /// 锁屏/后台后 NWListener 可能已失效但 started/port 仍为旧值；回前台必须重建监听。
+    func resetRangeServer() {
+        server?.stop()
+        server = nil
+        Diagnostics.log("range server reset for foreground")
+    }
+
     func openSMB(path: String, title: String, size: Int64, settings: SettingsStore, initialSeek: Double? = nil) async {
         Diagnostics.log("openSMB begin title=\(title) path=\(path) size=\(size)")
         guard !opening else { return }

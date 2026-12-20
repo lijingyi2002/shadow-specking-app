@@ -933,6 +933,16 @@ struct PlayerScreen: View {
                 model.replayCurrent()
             }
         }
+        .onAppear {
+            if let raw = ProcessInfo.processInfo.environment["SMR_DEBUG_CLOSE_PLAYER_AFTER"],
+               let seconds = Double(raw), seconds > 0 {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                    Diagnostics.log("DEBUG auto close player")
+                    dismiss()
+                }
+            }
+        }
         .background(
             KeyboardShortcuts(
                 bindings: shortcutSettings.bindings,
