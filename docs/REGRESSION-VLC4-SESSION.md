@@ -2,15 +2,15 @@
 
 - 日期：2026-12-20
 - 分支：`dev/vlc4-session`
-- 设备版本：0.9.8 (build 40)
+- 设备版本：0.9.8 (build 44)
 - 引擎：VLCKit 4.0 实验构建（2026-12-09，libvlc 4.0.0-dev Otto Chriek）
 - 设备：iPad Pro 11-inch 3rd gen，iPadOS 27.0.1
-- 主线：`main` 保持 v0.9.6，未合并、未推送
+- 主线：`main` 保持 v0.9.6（origin/main），尚未合并；`dev/vlc4-session` 作为后续主开发分支
 - 开发签名有效期：2026-12-26 20:37（北京时间）；过期后覆盖重装即可刷新
 
 ## 结论
 
-VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力无 MISMATCH，自动暂停压力通过，历史/收藏续播、本地视频、4K、AVPlayer 回退正常。回归中发现的收藏回句首回归已修复并补单测，单测 93/93。
+VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力无 MISMATCH，自动暂停压力通过，历史/收藏续播、本地视频、4K、AVPlayer 回退正常。回归中发现的收藏回句首回归、自动暂停过冲、锁屏后旧 SMB 连接导致的闪退均已修复；单测 93/93。build 44 已由用户真机复测锁屏→解锁→打开 Love Monster 剧集通过。
 
 ## 测试结果
 
@@ -32,6 +32,7 @@ VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力�
 | MKV 双重字幕 | VLCKit 4 内嵌字幕轨 | 已取消 native 轨道，截图只剩浮层字幕（build 36） |
 | 暂停台本锁 | 自动暂停后间隔 6 秒截两张图 | 两张截图完全一致（230.4s、当前句不变），无滚动 |
 | 自动暂停句尾过冲 | 自然 SMB line0 / 最短句压力 | 自然 `end=5.20` → 暂停 5.189/5.317；压力过冲约 **0.13–0.16s**（修复前 0.5–2s）；本地文件精确 |
+| 锁屏后打开剧集 | 前台→锁屏一段时间→解锁→Love Monster 剧集 | build 43 可复现退出；build 44 用户复测通过 |
 
 ## 回归中发现并修复
 
@@ -52,15 +53,22 @@ VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力�
   - 期间验证过 network-caching 100/500/0 和 RangeCache 512KB 均非主因，已还原默认 1500ms / 2MB，避免无谓改动。
 - 验证：自然 SMB `end=5.20` 暂停 5.189/5.317；最短句自动暂停压力过冲约 0.13–0.16 秒（修复前 1.8–2 秒）；本地文件保持精确。
 
+### 锁屏后打开 Love Monster 剧集闪退（已修复，build 44）
+
+- 现象：App 在前台锁屏一段时间，解锁后点 Love Monster 剧集直接退出，没有起播动作。
+- 定位：build 43 日志最后停在 `launcher.ensureClient begin cached=true` → `reuse`，没有 `show load ok`、`openSMB` 或 `home open player`；系统没有新的 `.ips`/Jetsam，符合 watchdog 终止。ShowPage 加载详情时复用了锁屏前缓存的 SMBClient，旧连接已失效，但 `SMBClient.connect()` 因 `connected=true` 直接返回，SMB 目录请求卡住。
+- 修复：`SMBClientKeeper` 在 App 进入后台时把所有保留的 SMBClient 标记失效并断开（`invalidateForBackground`）；回前台后的 SMB 操作会重新 connect，不再复用旧连接。
+- 验证：build 44 用户按原路径复测无新问题。
+
 ## 仍需手动确认
 
 - 原生字幕开关（无自定义台词时）；
 - 挡条拖动/缩放/透明度设置；
 - Apple/AI 翻译、词汇详情；
-- 长时间播放/后台切换/音频会话中断；
+- 长时间播放/后台切换/音频会话中断（锁屏后打开剧集已在 build 44 复测通过）；
 - 4K 长时间播放与更慢网络下的 Seek 稳定性。
 
 ## 备注
 
-- VLCKit 4.0 仍是 experimental/unstable 构建，本分支仅作为评估/回归分支，不直接替代主线。
-- 主线的稳定路径保持 v0.9.6（MP4=AVPlayer、MKV=VLCKit 3.7.2）。
+- VLCKit 4.0 仍是 experimental/unstable 构建；`dev/vlc4-session` 作为后续主要开发分支继续迭代。
+- 主线 `main` 暂时保持 v0.9.6（MP4=AVPlayer、MKV=VLCKit 3.7.2），待后续确认后再合并。
