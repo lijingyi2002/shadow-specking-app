@@ -4,7 +4,9 @@ import SwiftUI
 @main
 struct ShadowReadingApp: App {
     init() {
-        Diagnostics.log("app launch \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")")
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        Diagnostics.log("app launch \(version) (\(build))")
     }
 
     var body: some Scene {

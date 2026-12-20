@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import Darwin
 
 struct RootView: View {
     @StateObject private var settings = SettingsStore()
@@ -20,7 +22,25 @@ struct RootView: View {
         }
         .preferredColorScheme(.light)
         .onChange(of: scenePhase) { _, phase in
-            Diagnostics.log("scene phase=\(phase)")
+            Diagnostics.log("scene phase=\(phase) memoryMB=\(String(format: "%.1f", Self.memoryMB()))")
         }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            Diagnostics.log("memory warning memoryMB=\(String(format: "%.1f", Self.memoryMB()))")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+            Diagnostics.log("app will terminate memoryMB=\(String(format: "%.1f", Self.memoryMB()))")
+        }
+    }
+
+    private static func memoryMB() -> Double {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return -1 }
+        return Double(info.resident_size) / 1_048_576
     }
 }
