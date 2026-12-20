@@ -2,7 +2,7 @@
 
 > 面向青少年的英语影子跟读 App：iPad 原生 SwiftUI + KMP 共享核心；直连 NAS（SMB）或本地视频，支持 MKV/HEVC/Opus、自动暂停、双语字幕、录音跟读、句子收藏与词汇学习。
 
-当前版本：**v0.9.6**（本地/待验收版本以仓库 tag 为准）
+当前分支：**dev/vlc4-session**（后续主要开发分支），版本 **0.9.8 (build 57)**；`main` 仍是 v0.9.6。
 
 ![首页](docs/evidence/home-favorites-v095b.png)
 ![收藏句子](docs/evidence/favorites-list-v095b.png)
@@ -21,7 +21,8 @@
 - 剧集标题：文件名自带标题才显示（如 LoveMonster `S01E01. Sharing_With_Others_Day`）；Bluey 仅 `Bluey-01x01.mkv`，显示「第 1 集 / S1E01」，不伪造标题。
 
 ### 播放与学习
-- 默认统一播放页 `PlayerScreen`（VLCKit **3.7.5** / libvlc 3.0.24）：MP4/MOV/MKV/WebM/HEVC/Opus 一套引擎与 `PlaybackSession`；`SMR_PLAYBACK_ENGINE=avplayer` 可回退旧 `LegacyAVPlayerScreen`（Phase 4 评估删除）；
+- 默认统一播放页 `PlayerScreen`（**VLCKit 4.0 2026-12-17 构建** / libvlc 4.0.0-dev）：MP4/MOV/MKV/WebM/HEVC/Opus 一套引擎与 `PlaybackSession`；`SMR_PLAYBACK_ENGINE=avplayer` 可回退旧 `LegacyAVPlayerScreen`（Phase 4 评估删除）；
+- 锁屏/后台恢复：回前台自动重建 `LocalRangeServer` 监听，并新建 SMB 连接；VLCKit 4 构建包含 display layer flush 修复（vlc!11022）；
 - 架构、风险与阶段进度见 [`docs/PLAYBACK-ARCHITECTURE.md`](docs/PLAYBACK-ARCHITECTURE.md)；
 - 播放器内通过 App 本地 HTTP Range 服务读取 SMB（2MB 分块 + Range 缓存）；
 - 逐句台本（共用 `TranscriptPane`）：点句跳转、上下句、当前句高亮、中英显示切换、一键关字幕；
@@ -29,6 +30,8 @@
 - 倍速（0.5×~2×）、字幕偏移 ±0.2s、硬字幕挡条（拖动/缩放/透明度/持久化）、断点续播、播放历史；
 - 键盘快捷键可配置，默认对齐 DashPlayer：空格/↑/w 播放暂停、←/a 上一句、→/d 下一句、↓/s 重播、u 自动暂停、e 英文、c 中文、b 中英、p 倍速、z/x 字幕偏移；
 - Apple 本地翻译（默认；`c` 开中文且缺翻译时自动触发）+ 可选 OpenAI 兼容 AI 翻译；
+- **字幕点词翻译**：大字幕英文按单词可点，点中后弹出词语释义卡：中文含义置顶、当前字幕语境、英文释义/词性；复用 Apple 本地翻译缓存；
+- **AI 整句学习**：播放页「AI 精读」，针对当前句生成整句翻译、一句话理解、语法/句型、重点词组、关键词汇、使用场景，并支持围绕当前句自由提问；复用现有 AI Base URL/模型/Key；
 - 双语字幕缓存、MKV 内嵌 SRT 提取（首次写回源目录 `.embedded.srt` 或本地缓存）；
 - 自动暂停使用 VLC 10Hz 轮询 + 边界迟滞/grace 锁定，并有导航压力测试脚本（见下）。
 
@@ -53,7 +56,7 @@
 ### 词汇
 - KMP `VocabularyExtractor`：顺序、去重、停用词、轻量词形归一；
 - SQLite 跨视频词汇库（`Documents/vocabulary.sqlite3`）；播放页当前词表、词卡中文/英文释义、原句、出现次数；
-- 家长 → 词汇工坊；极简复习（认识/不认识 + 间隔），完整复习流程待单独设计。
+- 家长 → 词汇工坊；**完整词汇复习**：忘记/模糊/认识/熟练四档评分、间隔到期、忘记本轮重排、每轮最多 20 个（到期旧词优先）、自动朗读/听发音、显示中文含义和字幕语境、完整词卡入口、会话统计与「再来一轮」；
 
 ### 其他
 - 本地视频导入（mp4/mov + 同名 srt）；本地视频/录音/收藏均保存在 App 沙盒；
@@ -86,7 +89,7 @@ tests/                  PlaybackSessionTests（纯逻辑）
     Player/LocalRangeServer.swift
     SMB/SMBClient.swift + AMSMB2（vendor）
 vendor/AMSMB2           SMB2 依赖（已提交）
-vendor/MobileVLCKit.framework  约 94MB，不提交，bootstrap-vlc.sh 下载
+vendor/VLCKit.framework       VLCKit 4.0 2026-12-17，不提交；bootstrap-vlckit4.sh 下载
 scripts/                bootstrap、build-core、generate-xcode、build-device、bootstrap-vlc、
                         make-test-media、start-test-smb
 docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/ISSUES/TOKEN-LOG、
@@ -99,10 +102,10 @@ docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/
 
 ```bash
 ./scripts/bootstrap.sh          # XcodeGen + JDK 21 + Gradle + impacket
-./scripts/bootstrap-vlc.sh      # MobileVLCKit 3.7.5（约 94MB，仓库不提交）
+./scripts/bootstrap-vlckit4.sh # VLCKit 4.0 2026-12-17（约 874MB zip，仓库不提交）
 ./scripts/build-core.sh         # 编译 KMP SRT/Vocab framework
 ./scripts/generate-xcode.sh     # 生成 Xcode 工程
-./scripts/test-playback-session.sh  # PlaybackSession 纯逻辑测试（76 项，不依赖 NAS/设备）
+./scripts/test-playback-session.sh  # PlaybackSession 纯逻辑测试（93 项，不依赖 NAS/设备）
 xcodebuild -project ios/ShadowReading.xcodeproj -scheme ShadowReading \
   -configuration Debug -destination 'platform=iOS,id=<UDID>' \
   -derivedDataPath ios/DerivedData -allowProvisioningUpdates build
@@ -138,24 +141,28 @@ xcrun devicectl device process launch --device <UDID> \
 
 ### 测试结果（真机）
 
+- **VLCKit 4 + Session 回归**（build 50）：Session 单测 **93/93**；MKV mixed ×8 / MP4 mixed ×6 **0 MISMATCH**；MKV autopause ×3 **3/3 ok**；MKV/MP4 收藏回句首、本地 demo、4K 起播、AVPlayer 回退均通过；详见 `docs/REGRESSION-VLC4-SESSION.md`；
+- 锁屏/后台：build 50 修复回前台重建 Range 监听；用户锁屏解锁后新开视频已复测通过；
+- 新功能验证（build 56/57）：字幕点词翻译、AI 整句学习（本地 mock 接口）、完整词汇复习界面及认识评分均已真机验证；
 - MKV 自动暂停：Bluey S1E01（外挂/内嵌）12/12、S1E02 12/12、S1E03 12/12；S3E01 4K 重测 12/12；`next` 20 次 0 MISMATCH；
 - 录音：四句分别存为 `line-42/45/48/50.m4a`，回放日志逐句匹配；串句问题修复见 `docs/ISSUES.md` I-007；
 - 收藏句子：连续两句（5:33 / 5:36）分别跳到各自句首并回到句首暂停（`MP4 autopause favorite line=51 rewind=333.10`、`line=52 rewind=336.30`）；VLC `initial pending idx=2 target=7.47` → `autopause favorite line=2 rewind=7.49`，时间显示 7.5s；
-- 播放架构迁移（Phase 3）：VLCKit 3.7.5；`PlaybackSession` 接入 VLC、78/78 纯逻辑测试通过；统一 VLC `PlayerScreen`（浅色页头 + 挡条），AVPlayer 降级为回退；SMB MP4 全新/历史/收藏、SMB MKV 自动暂停 3/3 与跳句 6/6、本地全新起播 + 挡条、4K MKV 出画面、VPN 网络与 AVPlayer 回退均回归通过；详见 `docs/PLAYBACK-ARCHITECTURE.md`；
+- 历史回归（v0.9.6 main）：VLCKit 3.7.5；`PlaybackSession` 接入 VLC、78/78 纯逻辑测试通过；统一 VLC `PlayerScreen`（浅色页头 + 挡条），AVPlayer 降级为回退；SMB MP4 全新/历史/收藏、SMB MKV 自动暂停 3/3 与跳句 6/6、本地全新起播 + 挡条、4K MKV 出画面、VPN 网络与 AVPlayer 回退均回归通过；详见 `docs/PLAYBACK-ARCHITECTURE.md`；
 - 离线/看门狗：强制离线立即降级；不可达 12 秒超时；后台切换进程存活；崩溃根因见 `docs/ISSUES.md` I-008（0x8BADF00D，AMSMB2 同步析构）。
 
 ## 已知问题 / 待验证
 
-- **I-001**：MP4（AVPlayer）偶发跳转异常；VLC-only 迁移会评估是否直接移除 AVPlayer 路径（Phase 3/4 待定）；
+- **I-001**：AVPlayer 回退路径的旧问题不影响本分支默认 VLC 播放路径；
 - 网络：VPN/虚拟局域网（utun/ipsec/ppp 等）已识别为可用；纯蜂窝无隧道仍走离线页；离线页「再试一次」可强制尝试 SMB（v0.9.6）；
 - **I-008**：无 WLAN 后台看门狗崩溃已按崩溃栈修复（v0.9.4+），待用户真机“拿出 WLAN → 最小化 → 再打开”验证；
 - `Q` 按住录音尚未用外接键盘验收；
 - MKV 字幕仅支持 `S_TEXT/UTF8`；ASS/PGS/图像字幕、字幕轨选择未做；
 - 首次 MKV 字幕提取仍需扫描整份文件（约 1~2 分钟，取决于 NAS 速度）；后续可优化流式解析；
-- 完整复习流程、AI 整句学习/离线词典/发音、片段收藏、ASR、Android 尚在后续计划；
-- VLCKit 3.x：本地全新起播 vout 创建失败（3.7.2/3.7.3/3.7.5 均复现）；已用本地全新起播延迟 0.8s 规避，不改 Seek/Session；SMB MP4/4K 待回归；相关社区 issue 见 `docs/PLAYBACK-ARCHITECTURE.md`；
+- 离线词典/更多发音例句、片段收藏、ASR、Android 尚在后续计划；
+- 锁屏前已经暂停的旧播放器，后台回来自动重播仍会遇到 VLC input seek EOF（新开视频正常）；后续可单独处理；
+- VLCKit 4.0 仍是实验构建；本分支使用 2026-12-17 构建，包含 display layer flush 修复（vlc!11022），正式上架前继续复测；
 - 网络：VPN/虚拟局域网（utun/ipsec/ppp 等）已识别为可用；纯蜂窝无隧道仍走离线页；离线页「再试一次」可强制尝试 SMB；
-- 正式上架前需审查 LGPL（MobileVLCKit/libsmb2）合规。
+- 正式上架前需审查 LGPL（VLCKit/libsmb2）合规。
 
 ## 数据位置与卸载
 
@@ -173,6 +180,6 @@ App 沙盒 `Documents/`：
 ## 归档
 
 - GitHub：https://github.com/lijingyi2002/shadow-specking-app
-- 分支：`main`；版本 tag 见仓库 Releases/Tags；未验收版本不推送。
+- 分支：`dev/vlc4-session`（当前主要开发分支，已推送到 GitHub）；`main` 保持 v0.9.6；版本 tag 见仓库 Releases/Tags。
 - 设计源文件：`docs/design/`（首页/节目页 mockup、App 图标 CoreGraphics 生成脚本 `make-app-icon.swift`）
 - Issue 记录：`docs/ISSUES.md`

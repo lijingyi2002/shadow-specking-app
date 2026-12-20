@@ -20,6 +20,7 @@ struct HomeView: View {
     @State private var showSearch = false
     @State private var showRawBrowser = false
     @State private var showFavorites = false
+    @State private var showVocabLibrary = false
     @State private var showAllRecent = false
     @State private var autoOpened = false
     @State private var autoShown = false
@@ -74,6 +75,9 @@ struct HomeView: View {
                     autoOpened = true
                 }
                 await load()
+                if ProcessInfo.processInfo.environment["SMR_DEBUG_VOCAB"] == "1" {
+                    showVocabLibrary = true
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .smrResumedFromBackground)) { _ in
                 launcher.resetRangeServer()
@@ -150,6 +154,9 @@ struct HomeView: View {
                     }
                 )
                 .environmentObject(thumbnails)
+            }
+            .sheet(isPresented: $showVocabLibrary) {
+                VocabularyLibraryView()
             }
             .alert("打不开这个视频", isPresented: Binding(
                 get: { launcher.error != nil },

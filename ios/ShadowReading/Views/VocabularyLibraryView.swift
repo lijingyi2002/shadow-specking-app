@@ -7,6 +7,9 @@ struct VocabularyLibraryView: View {
     @State private var query = ""
     @State private var selected: GlobalVocabEntry?
     @State private var showReview = false
+    @State private var reviewEntries: [GlobalVocabEntry] = []
+    @State private var stats = VocabReviewStats(total: 0, due: 0, mastered: 0, reviewedToday: 0)
+    @State private var autoStartedReview = false
 
     private var filtered: [GlobalVocabEntry] {
         guard !query.isEmpty else { return entries }
@@ -18,42 +21,73 @@ struct VocabularyLibraryView: View {
 
     var body: some View {
         NavigationStack {
-            List(filtered) { entry in
-                Button {
-                    selected = entry
-                } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack {
-                            Text(entry.word).font(.headline)
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("今日待复习").font(.headline)
                             Spacer()
-                            Text(entry.videoTitle)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            Text(formatTime(entry.time))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                            Text("\(stats.due) 词")
+                                .font(.title2.bold())
+                                .foregroundStyle(.orange)
                         }
-                        Text(entry.sentence)
-                            .font(.system(size: 14, design: .serif))
-                            .lineLimit(2)
-                        if let cn = entry.sentenceCN, !cn.isEmpty {
-                            Text(cn)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                        Text("总词汇 \(stats.total) · 已掌握 \(stats.mastered) · 今日已复习 \(stats.reviewedToday)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("每轮最多 20 个，复习完可以再来一轮。")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            startReview()
+                        } label: {
+                            Label("开始复习", systemImage: "rectangle.stack.badge.play")
+                                .frame(maxWidth: .infinity)
                         }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .disabled(entries.isEmpty)
                     }
                     .padding(.vertical, 4)
                 }
-                .buttonStyle(.plain)
+                Section("全部词汇") {
+                    ForEach(filtered) { entry in
+                        Button {
+                            selected = entry
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack {
+                                    Text(entry.word).font(.headline)
+                                    Spacer()
+                                    Text(entry.videoTitle)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    Text(formatTime(entry.time))
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                                Text(entry.sentence)
+                                    .font(.system(size: 14, design: .serif))
+                                    .lineLimit(2)
+                                if let cn = entry.sentenceCN, !cn.isEmpty {
+                                    Text(cn)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
             .searchable(text: $query, prompt: "搜索词汇/视频")
             .navigationTitle("词汇工坊 · \(entries.count)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("复习") { showReview = true }
+                    Button("复习 \(stats.due)") { startReview() }
                         .disabled(entries.isEmpty)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -69,14 +103,33 @@ struct VocabularyLibraryView: View {
                     )
                 }
             }
-            .task { entries = VocabularyStore.shared.allWords() }
+            .task {
+                refresh()
+                if ProcessInfo.processInfo.environment["SMR_DEBUG_VOCAB_REVIEW"] == "1", !autoStartedReview {
+                    autoStartedReview = true
+                    startReview()
+                }
+            }
+            .onChange(of: showReview) { _, showing in
+                if !showing { refresh() }
+            }
             .sheet(item: $selected) { entry in
                 WordMeaningSheet(entry: legacyEntry(entry), videoPath: entry.videoPath)
             }
             .sheet(isPresented: $showReview) {
-                ReviewView(entries: VocabularyStore.shared.reviewQueue())
+                ReviewView(entries: reviewEntries)
             }
         }
+    }
+
+    private func refresh() {
+        entries = VocabularyStore.shared.allWords()
+        stats = VocabularyStore.shared.reviewStats()
+    }
+
+    private func startReview() {
+        reviewEntries = VocabularyStore.shared.reviewQueue()
+        showReview = true
     }
 
     private func legacyEntry(_ entry: GlobalVocabEntry) -> VocabEntry {
@@ -94,109 +147,5 @@ struct VocabularyLibraryView: View {
     private func formatTime(_ seconds: Double) -> String {
         let total = Int(seconds)
         return String(format: "%d:%02d", total / 60, total % 60)
-    }
-}
-
-/// 极简复习流程：到期词 → 显示答案 → 认识/不认识 → 下次间隔。
-struct ReviewView: View {
-    let entries: [GlobalVocabEntry]
-    @Environment(\.dismiss) private var dismiss
-    @State private var index = 0
-    @State private var revealed = false
-    @State private var finished = false
-    @State private var selected: GlobalVocabEntry?
-
-    private var current: GlobalVocabEntry? {
-        guard index >= 0, index < entries.count else { return nil }
-        return entries[index]
-    }
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 22) {
-                if finished || entries.isEmpty {
-                    ContentUnavailableView(
-                        entries.isEmpty ? "今天没有到期词汇" : "本轮复习完成",
-                        systemImage: "checkmark.seal",
-                        description: Text(entries.isEmpty ? "继续播放视频积累词汇吧。" : "共复习 \(entries.count) 个词。")
-                    )
-                    Button("完成") { dismiss() }
-                        .buttonStyle(.borderedProminent)
-                } else if let current {
-                    Spacer()
-                    Text(current.word)
-                        .font(.system(size: 44, weight: .bold, design: .serif))
-                    Text(current.videoTitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    GroupBox {
-                        Text(current.sentence)
-                            .font(.system(size: 19, design: .serif))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if revealed {
-                        GroupBox {
-                            VStack(alignment: .leading, spacing: 8) {
-                                if let cn = current.sentenceCN, !cn.isEmpty {
-                                    Text(cn).font(.body)
-                                }
-                                Button("查看词卡释义") { selected = current }
-                                    .font(.caption)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        HStack(spacing: 16) {
-                            Button("不认识") { answer(false) }
-                                .buttonStyle(.bordered)
-                                .tint(.red)
-                            Button("认识") { answer(true) }
-                                .buttonStyle(.borderedProminent)
-                                .tint(.green)
-                        }
-                    } else {
-                        Button("显示答案") { revealed = true }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.orange)
-                    }
-                    Spacer()
-                    Text("\(index + 1) / \(entries.count)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(24)
-            .navigationTitle("词汇复习")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }
-                }
-            }
-            .sheet(item: $selected) { entry in
-                WordMeaningSheet(
-                    entry: VocabEntry(
-                        id: entry.word,
-                        word: entry.word,
-                        firstLineIndex: entry.lineIndex,
-                        count: entry.count,
-                        time: entry.time,
-                        sentence: entry.sentence,
-                        sentenceCN: entry.sentenceCN
-                    ),
-                    videoPath: entry.videoPath
-                )
-            }
-        }
-    }
-
-    private func answer(_ known: Bool) {
-        guard let current else { return }
-        VocabularyStore.shared.recordReview(word: current.word, known: known)
-        if index + 1 >= entries.count {
-            finished = true
-        } else {
-            index += 1
-            revealed = false
-        }
     }
 }

@@ -857,6 +857,8 @@ struct PlayerScreen: View {
     @StateObject private var shortcutSettings = ShortcutSettings.shared
     @State private var appleTranslationConfig: TranslationSession.Configuration?
     @State private var showVocabulary = false
+    @State private var lookupWord: SubtitleWordLookup?
+    @State private var sentenceLearningTarget: AISentenceLearningTarget?
     @State private var showMaskSettings = false
     @AppStorage("hardsubMask.enabled") private var maskEnabled = false
     @AppStorage("hardsubMask.x") private var maskX = 0.04
@@ -967,7 +969,7 @@ struct PlayerScreen: View {
                     recordKeyHeld = false
                     recorder.stop()
                 },
-                isActive: !showVocabulary && !showMaskSettings
+                isActive: !showVocabulary && !showMaskSettings && lookupWord == nil && sentenceLearningTarget == nil
             )
             .frame(width: 0, height: 0)
         )
@@ -979,6 +981,17 @@ struct PlayerScreen: View {
         }
         .sheet(isPresented: $showMaskSettings) {
             maskSettingsSheet
+        }
+        .sheet(item: $lookupWord) { lookup in
+            WordMeaningSheet(
+                word: lookup.word,
+                sentence: lookup.sentence,
+                sentenceCN: lookup.sentenceCN,
+                videoPath: lookup.videoPath
+            )
+        }
+        .sheet(item: $sentenceLearningTarget) { target in
+            AISentenceLearningSheet(target: target, settings: settings)
         }
         .task {
             if ProcessInfo.processInfo.environment["SMR_DEBUG_MASK"] == "1" {
@@ -1006,6 +1019,40 @@ struct PlayerScreen: View {
                     source: Locale.Language(identifier: "en"),
                     target: Locale.Language(identifier: "zh-Hans")
                 )
+            }
+            if let debugWord = ProcessInfo.processInfo.environment["SMR_DEBUG_LOOKUP_WORD"], !debugWord.isEmpty {
+                Task { @MainActor in
+                    for _ in 0..<50 {
+                        if let line = model.lines.first(where: { $0.en.localizedCaseInsensitiveContains(debugWord) }) {
+                            Diagnostics.log("debug lookup word=\(debugWord) line=\(line.id)")
+                            lookupWord = SubtitleWordLookup(
+                                word: debugWord.lowercased(),
+                                sentence: line.en,
+                                sentenceCN: line.cn,
+                                videoPath: model.item.videoPath
+                            )
+                            return
+                        }
+                        try? await Task.sleep(nanoseconds: 200_000_000)
+                    }
+                }
+            }
+            if ProcessInfo.processInfo.environment["SMR_DEBUG_AI_LEARN"] == "1" {
+                Task { @MainActor in
+                    for _ in 0..<100 {
+                        if let line = model.currentLine, !line.en.isEmpty {
+                            Diagnostics.log("debug ai learn line=\(line.id)")
+                            sentenceLearningTarget = AISentenceLearningTarget(
+                                sentence: line.en,
+                                sentenceCN: line.cn,
+                                videoPath: model.item.videoPath,
+                                lineIndex: line.id
+                            )
+                            return
+                        }
+                        try? await Task.sleep(nanoseconds: 200_000_000)
+                    }
+                }
             }
         }
         .onAppear {
@@ -1115,6 +1162,19 @@ struct PlayerScreen: View {
                 }
             }
             .disabled(model.translating)
+            Button {
+                if let line = model.currentLine {
+                    sentenceLearningTarget = AISentenceLearningTarget(
+                        sentence: line.en,
+                        sentenceCN: line.cn,
+                        videoPath: model.item.videoPath,
+                        lineIndex: line.id
+                    )
+                }
+            } label: {
+                Label("AI 精读", systemImage: "sparkles").font(.caption)
+            }
+            .disabled(model.currentLine == nil)
 
             Menu {
                 Button("字幕提前 0.2s") { model.adjustSubtitleOffset(-0.2) }
@@ -1259,14 +1319,24 @@ struct PlayerScreen: View {
         if let line = model.currentLine {
             VStack(spacing: 8) {
                 if model.showEnglish, !line.en.isEmpty {
-                    Text(line.en)
+                    Text(SubtitleWordTap.attributedText(line.en))
                         .font(.system(size: 30, weight: .medium, design: .serif))
                         .multilineTextAlignment(.center)
-                        .foregroundStyle(.white)
+                        .tint(.white)
                         .shadow(color: .black.opacity(0.9), radius: 8, y: 2)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 8)
                         .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+                        .environment(\.openURL, OpenURLAction { url in
+                            guard let word = SubtitleWordTap.word(from: url) else { return .discarded }
+                            lookupWord = SubtitleWordLookup(
+                                word: word,
+                                sentence: line.en,
+                                sentenceCN: line.cn,
+                                videoPath: model.item.videoPath
+                            )
+                            return .handled
+                        })
                 }
                 if model.showChinese, let cn = line.cn, !cn.isEmpty {
                     Text(cn)

@@ -72,7 +72,11 @@ struct VocabularySheet: View {
 }
 
 struct WordMeaningSheet: View {
-    let entry: VocabEntry
+    let word: String
+    let count: Int?
+    let time: Double?
+    let sentence: String
+    let sentenceCN: String?
     let videoPath: String
     @Environment(\.dismiss) private var dismiss
     @State private var translation: String?
@@ -82,26 +86,73 @@ struct WordMeaningSheet: View {
     @State private var dictionaryLoading = false
     @State private var config: TranslationSession.Configuration?
 
+    init(entry: VocabEntry, videoPath: String) {
+        self.word = entry.word
+        self.count = entry.count
+        self.time = entry.time
+        self.sentence = entry.sentence
+        self.sentenceCN = entry.sentenceCN
+        self.videoPath = videoPath
+    }
+
+    init(word: String, sentence: String, sentenceCN: String?, videoPath: String) {
+        self.word = word
+        self.count = nil
+        self.time = nil
+        self.sentence = sentence
+        self.sentenceCN = sentenceCN
+        self.videoPath = videoPath
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(entry.word)
+                    Text(word)
                         .font(.system(size: 34, weight: .bold, design: .serif))
                     HStack(spacing: 12) {
-                        Label("出现 \(entry.count) 次", systemImage: "repeat")
-                        Text(formatTime(entry.time))
+                        if let count {
+                            Label("出现 \(count) 次", systemImage: "repeat")
+                        }
+                        if let time {
+                            Text(formatTime(time))
+                        }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
                     GroupBox("字幕原句") {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(entry.sentence)
+                            Text(sentence)
                                 .font(.system(size: 18, design: .serif))
-                            if let cn = entry.sentenceCN, !cn.isEmpty {
+                            if let cn = sentenceCN, !cn.isEmpty {
                                 Text(cn).font(.callout).foregroundStyle(.secondary)
                             }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    GroupBox("这个词的中文含义") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if isLoading {
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                    Text("本地翻译中…")
+                                }
+                            } else if let translation {
+                                Text(translation)
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundStyle(.orange)
+                            } else if let errorMessage {
+                                Text(errorMessage).font(.caption).foregroundStyle(.red)
+                            } else {
+                                Text("尚未翻译").foregroundStyle(.secondary)
+                            }
+                            Button("重新翻译") {
+                                startTranslation()
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(isLoading)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -138,31 +189,6 @@ struct WordMeaningSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    GroupBox("这个词的中文含义") {
-                        VStack(alignment: .leading, spacing: 10) {
-                            if isLoading {
-                                HStack(spacing: 8) {
-                                    ProgressView()
-                                    Text("本地翻译中…")
-                                }
-                            } else if let translation {
-                                Text(translation)
-                                    .font(.title3.weight(.semibold))
-                                    .foregroundStyle(.orange)
-                            } else if let errorMessage {
-                                Text(errorMessage).font(.caption).foregroundStyle(.red)
-                            } else {
-                                Text("尚未翻译").foregroundStyle(.secondary)
-                            }
-                            Button("重新翻译") {
-                                startTranslation()
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(isLoading)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
                     Text("提示：单词含义会脱离语境；请结合上面的字幕原句理解。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -180,9 +206,10 @@ struct WordMeaningSheet: View {
                 await translate(session)
             }
             .task {
+                Diagnostics.log("word lookup sheet word=\(word)")
                 startTranslation()
                 dictionaryLoading = true
-                senses = await DictionaryService.lookup(entry.word)
+                senses = await DictionaryService.lookup(word)
                 dictionaryLoading = false
             }
         }
@@ -195,7 +222,7 @@ struct WordMeaningSheet: View {
             videoPath: videoPath,
             provider: "apple-word",
             target: "zh-Hans",
-            source: entry.word
+            source: word
         ) {
             translation = cached
             return
@@ -212,17 +239,19 @@ struct WordMeaningSheet: View {
         defer { isLoading = false }
         do {
             try await session.prepareTranslation()
-            let response = try await session.translate(entry.word)
+            let response = try await session.translate(word)
             translation = response.targetText
+            Diagnostics.log("word translation ok word=\(word) result=\(response.targetText)")
             TranslationCache.shared.set(
                 videoPath: videoPath,
                 provider: "apple-word",
                 target: "zh-Hans",
-                source: entry.word,
+                source: word,
                 translation: response.targetText
             )
         } catch {
             errorMessage = "翻译失败：\(error.localizedDescription)"
+            Diagnostics.log("word translation failed word=\(word) error=\(error.localizedDescription)")
         }
     }
 

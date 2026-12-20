@@ -66,9 +66,11 @@ final class SettingsStore: ObservableObject {
         aiTranslationEnabled = defaults.bool(forKey: aiEnabledKey)
         let loadedBaseURL = defaults.string(forKey: aiBaseURLKey) ?? "https://api.deepseek.com/v1"
         let loadedModel = defaults.string(forKey: aiModelKey) ?? "deepseek-chat"
-        aiBaseURL = loadedBaseURL
-        aiModel = loadedModel
-        aiAPIKey = KeychainStore.load(account: "ai|\(loadedBaseURL)|\(loadedModel)") ?? ""
+        let aiBaseOverride = environment["SMR_AI_BASE_URL"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let aiModelOverride = environment["SMR_AI_MODEL"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        aiBaseURL = aiBaseOverride.isEmpty ? loadedBaseURL : aiBaseOverride
+        aiModel = aiModelOverride.isEmpty ? loadedModel : aiModelOverride
+        aiAPIKey = environment["SMR_AI_API_KEY"] ?? KeychainStore.load(account: "ai|\(loadedBaseURL)|\(loadedModel)") ?? ""
     }
 
     var isConfigured: Bool {

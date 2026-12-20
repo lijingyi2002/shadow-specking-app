@@ -31,7 +31,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.lizhenbang.shadowreading
         PRODUCT_NAME: ShadowReading
-        CURRENT_PROJECT_VERSION: "50"
+        CURRENT_PROJECT_VERSION: "57"
         MARKETING_VERSION: "0.9.8"
         INFOPLIST_KEY_CFBundleDisplayName: 小影跟读
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -44,7 +44,7 @@ targets:
       properties:
         CFBundleDisplayName: 小影跟读
         CFBundleShortVersionString: "0.9.8"
-        CFBundleVersion: "50"
+        CFBundleVersion: "57"
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

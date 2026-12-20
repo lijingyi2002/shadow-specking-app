@@ -15,6 +15,36 @@ struct GlobalVocabEntry: Identifiable, Hashable {
     var id: String { word }
 }
 
+enum VocabReviewGrade: Int, CaseIterable {
+    case again
+    case hard
+    case good
+    case easy
+
+    var title: String {
+        switch self {
+        case .again: return "忘记"
+        case .hard: return "模糊"
+        case .good: return "认识"
+        case .easy: return "熟练"
+        }
+    }
+}
+
+struct VocabReviewStats {
+    let total: Int
+    let due: Int
+    let mastered: Int
+    let reviewedToday: Int
+}
+
+struct VocabReviewOutcome {
+    let intervalDays: Int
+    let dueAt: Double
+    let easeFactor: Double
+    let streak: Int
+}
+
 /// 跨视频词汇库 + 复习记录（SQLite）。
 ///
 /// 词按「视频首次播放顺序 → 视频内首次出现顺序」聚合；同一个词只保留最早出现的语境。
@@ -79,6 +109,16 @@ final class VocabularyStore {
             let message = errorPointer.map { String(cString: $0) } ?? "unknown"
             print("[VocabDB] migrate failed: \(message)")
             sqlite3_free(errorPointer)
+        }
+        // 兼容旧库：补上完整复习流程需要的 SRS 字段。
+        for ddl in [
+            "ALTER TABLE reviews ADD COLUMN ease_factor REAL NOT NULL DEFAULT 2.5",
+            "ALTER TABLE reviews ADD COLUMN streak INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE reviews ADD COLUMN lapses INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE reviews ADD COLUMN last_grade INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE reviews ADD COLUMN first_reviewed REAL",
+        ] {
+            sqlite3_exec(db, ddl, nil, nil, nil)
         }
         // 清掉旧版轻量词形归一产生的截断词（如 everyth）。
         let badStems = [
@@ -154,48 +194,107 @@ final class VocabularyStore {
         }
     }
 
-    func reviewQueue() -> [GlobalVocabEntry] {
+    func reviewQueue(limit: Int = 20) -> [GlobalVocabEntry] {
         let all = allWords()
         let statuses = reviewStatuses()
         let now = Date().timeIntervalSince1970
-        return all.filter { entry in
+        let due = all.filter { entry in
             guard let status = statuses[entry.word] else { return true }
             return status.dueAt <= now
         }
+        let reviewedDue = due.filter { statuses[$0.word] != nil }
+        let newWords = due.filter { statuses[$0.word] == nil }
+        return Array((reviewedDue + newWords).prefix(max(0, limit)))
     }
 
-    func recordReview(word: String, known: Bool) {
+    func reviewStats() -> VocabReviewStats {
+        let all = allWords()
+        let statuses = reviewStatuses()
+        let now = Date().timeIntervalSince1970
+        let startOfDay = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+        var due = 0
+        var mastered = 0
+        var reviewedToday = 0
+        for entry in all {
+            guard let status = statuses[entry.word] else {
+                due += 1
+                continue
+            }
+            if status.dueAt <= now { due += 1 }
+            if status.intervalDays >= 21 || status.streak >= 3 { mastered += 1 }
+            if status.lastReviewed >= startOfDay { reviewedToday += 1 }
+        }
+        return VocabReviewStats(total: all.count, due: due, mastered: mastered, reviewedToday: reviewedToday)
+    }
+
+    @discardableResult
+    func recordReview(word: String, grade: VocabReviewGrade) -> VocabReviewOutcome? {
+        var result: VocabReviewOutcome?
         queue.sync {
             guard let db else { return }
             let now = Date().timeIntervalSince1970
             let old = reviewStatus(db: db, word: word)
-            var interval = old?.intervalDays ?? 0
-            if known {
-                interval = interval == 0 ? 1 : min(interval * 2, 60)
-            } else {
-                interval = 1
+            let previousInterval = max(0, old?.intervalDays ?? 0)
+            var ease = old?.easeFactor ?? 2.5
+            var streak = old?.streak ?? 0
+            var lapses = old?.lapses ?? 0
+            var interval = previousInterval
+            switch grade {
+            case .again:
+                ease = max(1.3, ease - 0.2)
+                streak = 0
+                lapses += 1
+                interval = 0
+            case .hard:
+                ease = max(1.3, ease - 0.15)
+                streak += 1
+                interval = max(1, Int((Double(max(previousInterval, 1)) * 1.2).rounded()))
+            case .good:
+                streak += 1
+                interval = previousInterval == 0 ? 1 : max(1, Int((Double(previousInterval) * ease).rounded()))
+            case .easy:
+                ease = min(3.0, ease + 0.15)
+                streak += 1
+                interval = previousInterval == 0 ? 2 : max(2, Int((Double(previousInterval) * ease * 1.3).rounded()))
             }
-            let due = now + Double(interval) * 86400
+            interval = min(interval, 180)
+            let due = grade == .again ? now + 600 : now + Double(interval) * 86400
+            let lastKnown = (grade == .good || grade == .easy) ? 1 : 0
+            let count = (old?.reviewCount ?? 0) + 1
             exec(db, """
-                INSERT INTO reviews(word,interval_days,review_count,last_reviewed,due_at,last_known)
-                VALUES(?,?,?,?,?,?)
+                INSERT INTO reviews(word,interval_days,review_count,last_reviewed,due_at,last_known,ease_factor,streak,lapses,last_grade,first_reviewed)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(word) DO UPDATE SET
                     interval_days=excluded.interval_days,
                     review_count=reviews.review_count + 1,
                     last_reviewed=excluded.last_reviewed,
                     due_at=excluded.due_at,
-                    last_known=excluded.last_known;
+                    last_known=excluded.last_known,
+                    ease_factor=excluded.ease_factor,
+                    streak=excluded.streak,
+                    lapses=excluded.lapses,
+                    last_grade=excluded.last_grade,
+                    first_reviewed=COALESCE(reviews.first_reviewed, excluded.first_reviewed);
                 """, bindings: [
-                    word, String(interval), String((old?.reviewCount ?? 0) + 1),
-                    String(now), String(due), known ? "1" : "0",
+                    word, String(interval), String(count), String(now), String(due), String(lastKnown),
+                    String(ease), String(streak), String(lapses), String(grade.rawValue),
+                    String(old?.firstReviewed ?? now),
                 ])
+            result = VocabReviewOutcome(intervalDays: interval, dueAt: due, easeFactor: ease, streak: streak)
         }
+        return result
     }
 
     private struct ReviewStatus {
         let intervalDays: Int
         let reviewCount: Int
         let dueAt: Double
+        let easeFactor: Double
+        let streak: Int
+        let lapses: Int
+        let lastReviewed: Double
+        let lastGrade: Int
+        let firstReviewed: Double
     }
 
     private func reviewStatuses() -> [String: ReviewStatus] {
@@ -203,12 +302,18 @@ final class VocabularyStore {
         var result: [String: ReviewStatus] = [:]
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
-        guard sqlite3_prepare_v2(db, "SELECT word,interval_days,review_count,due_at FROM reviews;", -1, &statement, nil) == SQLITE_OK else { return [:] }
+        guard sqlite3_prepare_v2(db, "SELECT word,interval_days,review_count,due_at,ease_factor,streak,lapses,last_reviewed,last_grade,first_reviewed FROM reviews;", -1, &statement, nil) == SQLITE_OK else { return [:] }
         while sqlite3_step(statement) == SQLITE_ROW {
             result[string(statement, 0)] = ReviewStatus(
                 intervalDays: Int(sqlite3_column_int(statement, 1)),
                 reviewCount: Int(sqlite3_column_int(statement, 2)),
-                dueAt: sqlite3_column_double(statement, 3)
+                dueAt: sqlite3_column_double(statement, 3),
+                easeFactor: sqlite3_column_double(statement, 4),
+                streak: Int(sqlite3_column_int(statement, 5)),
+                lapses: Int(sqlite3_column_int(statement, 6)),
+                lastReviewed: sqlite3_column_double(statement, 7),
+                lastGrade: Int(sqlite3_column_int(statement, 8)),
+                firstReviewed: sqlite3_column_double(statement, 9)
             )
         }
         return result
@@ -217,13 +322,19 @@ final class VocabularyStore {
     private func reviewStatus(db: OpaquePointer, word: String) -> ReviewStatus? {
         var statement: OpaquePointer?
         defer { sqlite3_finalize(statement) }
-        guard sqlite3_prepare_v2(db, "SELECT interval_days,review_count,due_at FROM reviews WHERE word=?;", -1, &statement, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_prepare_v2(db, "SELECT interval_days,review_count,due_at,ease_factor,streak,lapses,last_reviewed,last_grade,first_reviewed FROM reviews WHERE word=?;", -1, &statement, nil) == SQLITE_OK else { return nil }
         sqlite3_bind_text(statement, 1, word, -1, SQLITE_TRANSIENT)
         guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
         return ReviewStatus(
             intervalDays: Int(sqlite3_column_int(statement, 0)),
             reviewCount: Int(sqlite3_column_int(statement, 1)),
-            dueAt: sqlite3_column_double(statement, 2)
+            dueAt: sqlite3_column_double(statement, 2),
+            easeFactor: sqlite3_column_double(statement, 3),
+            streak: Int(sqlite3_column_int(statement, 4)),
+            lapses: Int(sqlite3_column_int(statement, 5)),
+            lastReviewed: sqlite3_column_double(statement, 6),
+            lastGrade: Int(sqlite3_column_int(statement, 7)),
+            firstReviewed: sqlite3_column_double(statement, 8)
         )
     }
 
