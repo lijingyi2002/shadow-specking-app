@@ -68,7 +68,23 @@ struct HomeView: View {
                     onParent: { showParent = true }
                 )
             }
-            .task { await load() }
+            .task {
+                if ProcessInfo.processInfo.environment["SMR_AUTOPLAY_ON_RESUME"] == "1" {
+                    autoOpened = true
+                }
+                await load()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .smrResumedFromBackground)) { _ in
+                guard ProcessInfo.processInfo.environment["SMR_AUTOPLAY_ON_RESUME"] == "1" else { return }
+                autoOpened = false
+                Task {
+                    if let data {
+                        await autoOpenIfRequested(data)
+                    } else {
+                        await load(force: true)
+                    }
+                }
+            }
             .onChange(of: network.isConnected) { _, connected in
                 Diagnostics.log("home network changed connected=\(connected) offline=\(offline) data=\(data != nil)")
                 if connected, offline || (data == nil && !loading) {

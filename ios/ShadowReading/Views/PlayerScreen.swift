@@ -125,6 +125,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         self.item = item
         self.client = client
         self.player = VLCMediaPlayer()
+        player.libraryInstance.loggers = [VLCFailureLogger.shared]
         Diagnostics.log("VLCViewModel.init player ready")
         super.init()
         let saved = UserDefaults.standard.double(forKey: "playback.rate")
@@ -926,6 +927,12 @@ struct PlayerScreen: View {
         }
         .background(Color.black.ignoresSafeArea())
         .statusBarHidden()
+        .onReceive(NotificationCenter.default.publisher(for: .smrResumedFromBackground)) { _ in
+            if ProcessInfo.processInfo.environment["SMR_REPLAY_ON_RESUME"] == "1", model.awaitingReplay {
+                Diagnostics.log("auto replay after resume")
+                model.replayCurrent()
+            }
+        }
         .background(
             KeyboardShortcuts(
                 bindings: shortcutSettings.bindings,

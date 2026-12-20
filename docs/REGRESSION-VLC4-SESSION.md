@@ -2,7 +2,7 @@
 
 - 日期：2026-12-20
 - 分支：`dev/vlc4-session`
-- 设备版本：0.9.8 (build 44)
+- 设备版本：0.9.8 (build 48)
 - 引擎：VLCKit 4.0 实验构建（2026-12-09，libvlc 4.0.0-dev Otto Chriek）
 - 设备：iPad Pro 11-inch 3rd gen，iPadOS 27.0.1
 - 主线：`main` 保持 v0.9.6（origin/main），尚未合并；`dev/vlc4-session` 作为后续主开发分支
@@ -33,6 +33,7 @@ VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力�
 | 暂停台本锁 | 自动暂停后间隔 6 秒截两张图 | 两张截图完全一致（230.4s、当前句不变），无滚动 |
 | 自动暂停句尾过冲 | 自然 SMB line0 / 最短句压力 | 自然 `end=5.20` → 暂停 5.189/5.317；压力过冲约 **0.13–0.16s**（修复前 0.5–2s）；本地文件精确 |
 | 锁屏后打开剧集 | 前台→锁屏一段时间→解锁→Love Monster 剧集 | build 43 可复现退出；build 44 用户复测通过 |
+| 后台恢复起播 | 后台 20 秒；后台 3 分钟，回前台自动打开 Bluey | build 48（VLCKit 20261217）状态 1→2、正常自动暂停，截图画面正常 |
 
 ## 回归中发现并修复
 
@@ -59,6 +60,14 @@ VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力�
 - 定位：build 43 日志最后停在 `launcher.ensureClient begin cached=true` → `reuse`，没有 `show load ok`、`openSMB` 或 `home open player`；系统没有新的 `.ips`/Jetsam，符合 watchdog 终止。ShowPage 加载详情时复用了锁屏前缓存的 SMBClient，旧连接已失效，但 `SMBClient.connect()` 因 `connected=true` 直接返回，SMB 目录请求卡住。
 - 修复：`SMBClientKeeper` 在 App 进入后台时把所有保留的 SMBClient 标记失效并断开（`invalidateForBackground`）；回前台后的 SMB 操作会重新 connect，不再复用旧连接。
 - 验证：build 44 用户按原路径复测无新问题。
+
+### 锁屏/后台恢复后起播黑屏（VLCKit 4 上游修复，build 48）
+
+- 现象：build 44/45 锁屏解锁后，剧集/字幕/SMB 元数据都可读，但新播放器停在 `VLC state=4`，无画面、无 Range 请求。
+- 根因：VLCKit 4 的 2026-12-09 构建不包含 vlc!11022（`VLCSampleBufferDisplay.m`：display layer 处于 Failed 且 `requiresFlushToResumeDecoding == NO` 时只报 permanent 不 flush）。VLCKit MR 433（2026-12-17 合并，issue #761）修复：`display layer failed, flushing`。`devicectl` 无法触达物理锁屏键；用 App 切换后台 3 分钟后新开视频复现链路做验证。
+- 修复：vendor VLCKit 4 更新到 `VLCKit-4.0-20261217-1231.zip`（Package.swift 指向的构建）；确认二进制字符串从 `display layer failed permanently` 变为 `display layer failed, flushing`；SMB 后台失效方案保留为 build 45 的“只标记失效、回前台新建 client”版本。
+- 自测：后台 20 秒、后台 3 分钟回前台自动打开 Bluey，均 `VLC state=1→2`、有 Range 请求、自动暂停正常，截图画面正常；VLC 日志出现 `display layer failed, flushing: Operation Interrupted`。
+- 备注：暂停中的旧播放器后台回来自动重播的测试会报 VLC input seek EOF，属于旧 input 的另一条路径；本次用户问题是解锁后新开视频，锁屏手动复测待确认。
 
 ## 仍需手动确认
 

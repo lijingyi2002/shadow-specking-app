@@ -32,6 +32,7 @@ final class LocalRangeServer {
         return try await withCheckedThrowingContinuation { continuation in
             var resumed = false
             listener.stateUpdateHandler = { [weak self] state in
+                Diagnostics.log("range listener state=\(state)")
                 guard let self, !resumed else { return }
                 switch state {
                 case .ready:
@@ -171,7 +172,7 @@ final class LocalRangeServer {
             return
         }
 
-        print("[Range] \(start)-\(end)/\(source.size) path=\(source.path)")
+        Diagnostics.log("range request path=\(source.path) start=\(start) end=\(end)")
         Task {
             do {
                 try await self.send(headerBytes, on: connection)
@@ -183,7 +184,7 @@ final class LocalRangeServer {
                 )
                 connection.cancel()
             } catch {
-                print("[Range] read failed: \(error.localizedDescription)")
+                Diagnostics.log("range read failed: \(error.localizedDescription)")
                 connection.cancel()
             }
         }

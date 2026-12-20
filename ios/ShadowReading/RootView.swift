@@ -5,6 +5,7 @@ import Darwin
 struct RootView: View {
     @StateObject private var settings = SettingsStore()
     @Environment(\.scenePhase) private var scenePhase
+    @State private var wasBackground = false
 
     var body: some View {
         Group {
@@ -24,8 +25,12 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             Diagnostics.log("scene phase=\(phase) memoryMB=\(String(format: "%.1f", Self.memoryMB()))")
             if phase == .background {
+                wasBackground = true
                 SMBClientKeeper.shared.markAllStale()
                 Diagnostics.log("smb clients marked stale for background")
+            } else if phase == .active, wasBackground {
+                wasBackground = false
+                NotificationCenter.default.post(name: .smrResumedFromBackground, object: nil)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
@@ -47,4 +52,8 @@ struct RootView: View {
         guard result == KERN_SUCCESS else { return -1 }
         return Double(info.resident_size) / 1_048_576
     }
+}
+
+extension Notification.Name {
+    static let smrResumedFromBackground = Notification.Name("smrResumedFromBackground")
 }
