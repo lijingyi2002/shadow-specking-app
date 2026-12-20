@@ -50,10 +50,12 @@ struct ShowPage: View {
     private func load() async {
         loading = true
         errorMessage = nil
+        Diagnostics.log("show load start title=\(show.title) path=\(show.path)")
         do {
             let client = try await launcher.ensureClient(settings: settings)
             thumbnails.bind(client: client)
             let loaded = try await NASLibrary.loadShowDetail(client: client, path: show.path, title: show.title)
+            Diagnostics.log("show load ok title=\(show.title) seasons=\(loaded.seasons.count)")
             detail = loaded
             if selectedSeasonID == nil {
                 selectedSeasonID = loaded.seasons.first?.id

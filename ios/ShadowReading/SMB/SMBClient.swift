@@ -82,6 +82,16 @@ final class SMBClient: @unchecked Sendable {
         Task { try? await manager.disconnectShare() }
     }
 
+    /// App 进入后台后连接可能已不可用；标记断开，下次 SMB 操作会重新 connect。
+    func invalidateForBackground() async {
+        lock.lock()
+        let wasConnected = connected
+        connected = false
+        lock.unlock()
+        guard wasConnected else { return }
+        try? await manager.disconnectShare()
+    }
+
     /// 列举目录；返回目录在前、名称排序的稳定顺序。
     func list(path: String) async throws -> [SMBItem] {
         try await connect()
