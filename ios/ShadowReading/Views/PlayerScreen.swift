@@ -60,6 +60,12 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         Date().timeIntervalSinceReferenceDate
     }
 
+    private func nativeTimeSeconds() -> Double? {
+        let ms = SMRVLCNativeTimeMs(player)
+        guard ms >= 0 else { return nil }
+        return Double(ms) / 1000
+    }
+
     /// 把 Session 的状态同步给 SwiftUI（lines 由模型持有，避免覆盖翻译后的中文）。
     private func syncFromSession() {
         currentIndex = session.currentIndex
@@ -73,10 +79,13 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     /// 执行 Session 产出的动作；VLC 的暂停态 Seek 特殊处理留在适配层。
     private func apply(_ actions: [PlaybackAction]) {
+        var deferredSeek: Double?
+        var pausedNow = false
         for action in actions {
             switch action {
             case .pause:
                 player.pause()
+                pausedNow = true
                 if session.awaitingReplay { pausedAtTime = session.currentTime }
             case .play:
                 // VLCKit 4：已在播放时再次 play()/设置 rate 可能把 Seek 后的位置重置回 0；
@@ -86,7 +95,13 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
                     player.rate = rate
                 }
             case .seek(let time, _):
-                rawSeek(to: time)
+                if pausedNow, session.awaitingReplay {
+                    // VLCKit 4：pause() 尚未生效时立刻 seek 会延迟暂停，导致播进下一句；
+                    // 等暂停稳定后再把句尾位置补回去。
+                    deferredSeek = time
+                } else {
+                    rawSeek(to: time)
+                }
             case .rewind(let time):
                 // 收藏回句首：VLC pause 后立刻设置时间会被覆盖，延迟到暂停稳定后精确 Seek。
                 rewindAfterPause(to: time)
@@ -94,6 +109,12 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
                 break
             case .log(let message):
                 Diagnostics.log(message)
+            }
+        }
+        if let target = deferredSeek {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
+                guard let self, self.awaitingReplay else { return }
+                self.rawSeek(to: target)
             }
         }
         syncFromSession()
@@ -210,10 +231,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     private func rawSeek(to seconds: Double) {
-        let target = max(0, seconds)
-        player.time = VLCTime(int: Int32(target * 1000))
-        let readback = player.time.value?.doubleValue ?? -1
-        Diagnostics.log("rawSeek target=\(String(format: "%.2f", target)) readbackMs=\(Int(readback)) state=\(player.state.rawValue) playing=\(player.isPlaying)")
+        player.time = VLCTime(int: Int32(max(0, seconds) * 1000))
     }
 
     /// VLC 在 pause() 后立刻设置 player.time 可能被暂停事件覆盖；等暂停稳定后再精确回句首。
@@ -766,8 +784,15 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private func pollTime() {
         guard started else { return }
         suppressNativeSubtitlesIfNeeded()
-        let milliseconds = player.time.value?.doubleValue ?? 0
-        let time = milliseconds / 1000
+        // VLCKit 4 的 player.time 是通知/插值缓存，可能落后于实际播放；
+        // 自动暂停必须基于原生 libvlc 时钟判断句尾。
+        let time: Double
+        if let native = nativeTimeSeconds() {
+            time = native
+        } else {
+            let milliseconds = player.time.value?.doubleValue ?? 0
+            time = milliseconds / 1000
+        }
         guard time.isFinite, time >= 0 else { return }
         if let length = player.media?.length.value?.doubleValue, length > 0 {
             duration = length / 1000

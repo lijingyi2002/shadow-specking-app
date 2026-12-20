@@ -2,7 +2,7 @@
 
 - 日期：2026-12-20
 - 分支：`dev/vlc4-session`
-- 设备版本：0.9.8 (build 38)
+- 设备版本：0.9.8 (build 40)
 - 引擎：VLCKit 4.0 实验构建（2026-12-09，libvlc 4.0.0-dev Otto Chriek）
 - 设备：iPad Pro 11-inch 3rd gen，iPadOS 27.0.1
 - 主线：`main` 保持 v0.9.6，未合并、未推送
@@ -31,6 +31,7 @@ VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力�
 | 录音自动回放 | 停止/松开 Q 后自动回放 | 用户真机验证正常（build 37） |
 | MKV 双重字幕 | VLCKit 4 内嵌字幕轨 | 已取消 native 轨道，截图只剩浮层字幕（build 36） |
 | 暂停台本锁 | 自动暂停后间隔 6 秒截两张图 | 两张截图完全一致（230.4s、当前句不变），无滚动 |
+| 自动暂停句尾过冲 | 自然 SMB line0 / 最短句压力 | 自然 `end=5.20` → 暂停 5.189/5.317；压力过冲约 **0.13–0.16s**（修复前 0.5–2s）；本地文件精确 |
 
 ## 回归中发现并修复
 
@@ -40,6 +41,16 @@ VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力�
 - 原因：VLCKit 4 初始 Seek 较慢，播放时间已越过目标 >0.75s；Session 的 initial-pending 越界分支清掉了 `favoriteJumpLineIndex`，后续自动暂停按普通句尾处理。
 - 修复：initial pending 越界时，如果 `favoriteJumpLineIndex == pending`，保留目标句和收藏标记，交给 grace/句尾暂停执行 rewind。
 - 验证：新增单测 `testOvershootFallback` 覆盖 history 越界（跟随实际时间）与 favorite 越界（保留回句首）；MKV/MP4 收藏跳转均复测通过。
+
+### 自动暂停每句多播一点（已修复，build 40）
+
+- 现象：MKV（SMB）自动暂停时，每句句尾会多播进下一句一点；本地视频正常。
+- 根因：Session 使用 VLCKit 4 的 `player.time` 判断句尾，而该属性读的是通知/插值缓存，可能落后于实际播放，导致句尾触发本身晚了 0.5–2 秒；同时 VLC4 在 input 缓冲时 `pause()` 会延后生效。
+- 修复：
+  - 新增 `VLCNativeClock.h/.m`，通过 libvlc 原生 `libvlc_media_player_get_time` 读取原生时钟（毫秒）驱动 Session 轮询；不可用时回退到 `player.time`；
+  - 自动暂停的句尾 Seek 延后到 `pause()` 稳定后再执行（保留收藏回句首的延迟 Seek）；
+  - 期间验证过 network-caching 100/500/0 和 RangeCache 512KB 均非主因，已还原默认 1500ms / 2MB，避免无谓改动。
+- 验证：自然 SMB `end=5.20` 暂停 5.189/5.317；最短句自动暂停压力过冲约 0.13–0.16 秒（修复前 1.8–2 秒）；本地文件保持精确。
 
 ## 仍需手动确认
 
