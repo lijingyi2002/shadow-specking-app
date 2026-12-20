@@ -11,14 +11,21 @@ final class PlaybackLauncher: ObservableObject {
     private var server: LocalRangeServer?
 
     func ensureClient(settings: SettingsStore) async throws -> SMBClient {
-        if let client { return client }
+        Diagnostics.log("launcher.ensureClient begin cached=\(client != nil)")
+        if let client {
+            Diagnostics.log("launcher.ensureClient reuse")
+            return client
+        }
         let next = try settings.makeClient()
+        Diagnostics.log("launcher.ensureClient connect begin")
         try await next.connect()
+        Diagnostics.log("launcher.ensureClient connect done")
         client = next
         return next
     }
 
     func openSMB(path: String, title: String, size: Int64, settings: SettingsStore, initialSeek: Double? = nil) async {
+        Diagnostics.log("openSMB begin title=\(title) path=\(path) size=\(size)")
         guard !opening else { return }
         opening = true
         defer { opening = false }
@@ -26,8 +33,10 @@ final class PlaybackLauncher: ObservableObject {
         var step = "client"
         do {
             let client = try await ensureClient(settings: settings)
+            Diagnostics.log("openSMB client ready step=\(step)")
             step = "size"
             let resolvedSize = size > 0 ? size : try await client.size(path: path)
+            Diagnostics.log("openSMB size ready value=\(resolvedSize)")
             step = "server"
             let rangeServer: LocalRangeServer
             if let server {
@@ -38,12 +47,16 @@ final class PlaybackLauncher: ObservableObject {
                 server = created
                 rangeServer = created
             }
+            Diagnostics.log("openSMB server ready")
             step = "register"
             guard let url = rangeServer.register(path: path, size: resolvedSize, client: client) else {
                 throw SMBClientError.invalidAddress
             }
+            Diagnostics.log("openSMB register done")
             step = "subtitle"
+            Diagnostics.log("openSMB subtitle begin")
             let subtitle = try? await client.findSubtitle(for: path)
+            Diagnostics.log("openSMB subtitle done")
             step = "select"
             selected = PlaybackItem(
                 title: title,
@@ -53,6 +66,7 @@ final class PlaybackLauncher: ObservableObject {
                 size: resolvedSize,
                 initialSeekTime: initialSeek
             )
+            Diagnostics.log("openSMB selected \(title)")
         } catch {
             Diagnostics.log("open smb failed step=\(step) path=\(path) size=\(size) error=\(error.localizedDescription)")
             self.error = "这个视频暂时打不开，请稍后再试。"
@@ -60,6 +74,7 @@ final class PlaybackLauncher: ObservableObject {
     }
 
     func open(_ episode: VideoEpisode, settings: SettingsStore, initialSeek: Double? = nil) async {
+        Diagnostics.log("launcher.open episode=\(episode.name)")
         await openSMB(path: episode.path, title: episode.name, size: episode.size, settings: settings, initialSeek: initialSeek)
     }
 
