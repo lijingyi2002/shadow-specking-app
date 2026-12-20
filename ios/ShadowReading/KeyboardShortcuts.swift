@@ -7,29 +7,32 @@ struct KeyboardShortcuts: UIViewControllerRepresentable {
     let handlers: [ShortcutAction: () -> Void]
     let onRecordDown: (() -> Void)?
     let onRecordUp: (() -> Void)?
+    let isActive: Bool
 
     init(
         bindings: [ShortcutAction: String],
         handlers: [ShortcutAction: () -> Void],
         onRecordDown: (() -> Void)? = nil,
-        onRecordUp: (() -> Void)? = nil
+        onRecordUp: (() -> Void)? = nil,
+        isActive: Bool = true
     ) {
         self.bindings = bindings
         self.handlers = handlers
         self.onRecordDown = onRecordDown
         self.onRecordUp = onRecordUp
+        self.isActive = isActive
     }
 
     func makeUIViewController(context: Context) -> KeyboardCommandController {
         let controller = KeyboardCommandController()
-        controller.apply(bindings: bindings, handlers: handlers)
+        controller.apply(bindings: bindings, handlers: handlers, isActive: isActive)
         controller.onRecordDown = onRecordDown
         controller.onRecordUp = onRecordUp
         return controller
     }
 
     func updateUIViewController(_ uiViewController: KeyboardCommandController, context: Context) {
-        uiViewController.apply(bindings: bindings, handlers: handlers)
+        uiViewController.apply(bindings: bindings, handlers: handlers, isActive: isActive)
         uiViewController.onRecordDown = onRecordDown
         uiViewController.onRecordUp = onRecordUp
     }
@@ -40,11 +43,12 @@ final class KeyboardCommandController: UIViewController {
     private var handlers: [ShortcutAction: () -> Void] = [:]
     var onRecordDown: (() -> Void)?
     var onRecordUp: (() -> Void)?
+    private var isActive = true
 
     override var canBecomeFirstResponder: Bool { true }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: isQKey) {
+        if isActive, presses.contains(where: isQKey) {
             onRecordDown?()
             return
         }
@@ -52,7 +56,7 @@ final class KeyboardCommandController: UIViewController {
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: isQKey) {
+        if isActive, presses.contains(where: isQKey) {
             onRecordUp?()
             return
         }
@@ -60,7 +64,7 @@ final class KeyboardCommandController: UIViewController {
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: isQKey) {
+        if isActive, presses.contains(where: isQKey) {
             onRecordUp?()
             return
         }
@@ -72,16 +76,38 @@ final class KeyboardCommandController: UIViewController {
         return key.charactersIgnoringModifiers.lowercased() == "q"
     }
 
-    func apply(bindings: [ShortcutAction: String], handlers: [ShortcutAction: () -> Void]) {
+    /// 词汇页的搜索框等文本输入成为第一响应者时，不要把焦点抢回来。
+    private var isTextInputFirstResponder: Bool {
+        guard let root = view.window else { return false }
+        return Self.firstTextInput(in: root) != nil
+    }
+
+    private static func firstTextInput(in view: UIView) -> UIView? {
+        if view.isFirstResponder {
+            return view is UITextInput ? view : nil
+        }
+        for subview in view.subviews {
+            if let found = firstTextInput(in: subview) { return found }
+        }
+        return nil
+    }
+
+    func apply(bindings: [ShortcutAction: String], handlers: [ShortcutAction: () -> Void], isActive: Bool) {
         self.bindings = bindings
         self.handlers = handlers
+        self.isActive = isActive
         reloadInputViews()
-        if view.window != nil {
-            becomeFirstResponder()
+        if isActive {
+            if view.window != nil, !isFirstResponder, !isTextInputFirstResponder {
+                becomeFirstResponder()
+            }
+        } else if isFirstResponder {
+            resignFirstResponder()
         }
     }
 
     override var keyCommands: [UIKeyCommand]? {
+        guard isActive else { return nil }
         var commands: [UIKeyCommand] = []
         for action in ShortcutAction.allCases {
             let keys = (bindings[action] ?? "").split(separator: ",")

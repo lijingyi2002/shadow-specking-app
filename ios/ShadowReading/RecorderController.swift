@@ -40,6 +40,7 @@ final class RecorderController: NSObject, ObservableObject {
     private var autoStopTask: DispatchWorkItem?
     private var speechDetected = false
     private var silenceSeconds: TimeInterval = 0
+    private var autoPlayAfterFinish = false
     private let silenceThresholdDB: Float = -38
     private let silenceAutoStopSeconds: TimeInterval = 1.5
 
@@ -52,6 +53,7 @@ final class RecorderController: NSObject, ObservableObject {
     func bind(mediaID: String) {
         let safe = Self.safeMediaID(mediaID)
         guard activeMediaID != safe else { return }
+        autoPlayAfterFinish = false
         if isRecording { finishRecording() }
         stopPlayback()
         activeMediaID = safe
@@ -116,6 +118,7 @@ final class RecorderController: NSObject, ObservableObject {
             silenceSeconds = 0
             isRecording = true
             lastRecordingURL = url
+            autoPlayAfterFinish = true
             self.maxDuration = min(max(maxDuration, 5), 120)
             Diagnostics.log("record start line=\(lineIndex) media=\(safe)")
             startTimer()
@@ -260,6 +263,7 @@ final class RecorderController: NSObject, ObservableObject {
     }
 
     func cleanup() {
+        autoPlayAfterFinish = false
         if isRecording { finishRecording() }
         stopPlayback()
     }
@@ -275,11 +279,17 @@ final class RecorderController: NSObject, ObservableObject {
         recorder?.stop()
         recorder = nil
         isRecording = false
+        let shouldAutoPlay = autoPlayAfterFinish
+        autoPlayAfterFinish = false
         startedAt = nil
         speechDetected = false
         silenceSeconds = 0
         activatePlaybackSession()
         refreshRecordings()
+        if shouldAutoPlay, let url = lastRecordingURL {
+            Diagnostics.log("record autoplay line=\(currentRecordingLine) file=\(url.lastPathComponent)")
+            play(url: url)
+        }
     }
 
     private func startTimer() {

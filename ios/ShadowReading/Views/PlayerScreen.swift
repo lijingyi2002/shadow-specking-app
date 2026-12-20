@@ -914,7 +914,8 @@ struct PlayerScreen: View {
                 onRecordUp: {
                     recordKeyHeld = false
                     recorder.stop()
-                }
+                },
+                isActive: !showVocabulary && !showMaskSettings
             )
             .frame(width: 0, height: 0)
         )
