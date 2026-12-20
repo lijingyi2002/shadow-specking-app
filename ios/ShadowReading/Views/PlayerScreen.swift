@@ -5,7 +5,7 @@ import Translation
 @MainActor
 final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     let item: PlaybackItem
-    let player = VLCMediaPlayer()
+    let player: VLCMediaPlayer
     /// 引擎无关的学习会话：自动暂停、pending/grace、跳句、收藏回句首、续播都只由它决定。
     private let session = PlaybackSession()
     private let client: SMBClient?
@@ -121,25 +121,33 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     init(item: PlaybackItem, client: SMBClient?) {
+        Diagnostics.log("VLCViewModel.init begin \(item.title)")
         self.item = item
         self.client = client
+        self.player = VLCMediaPlayer()
+        Diagnostics.log("VLCViewModel.init player ready")
         super.init()
         let saved = UserDefaults.standard.double(forKey: "playback.rate")
         rate = saved > 0 ? Float(saved) : 1.0
+        Diagnostics.log("VLCViewModel.init done")
     }
 
     /// 只执行一次：避免 SwiftUI 反复 init 时创建多个 VLC 播放器/提取任务。
     func start() {
         guard !started else { return }
         started = true
+        Diagnostics.log("VLC start begin \(item.title)")
         guard let media = VLCMedia(url: item.streamURL) else {
             error = "无法创建媒体"
             Diagnostics.log("VLC media create failed \(item.videoPath)")
             return
         }
+        Diagnostics.log("VLC media created")
         media.addOption(":network-caching=1500")
+        Diagnostics.log("VLC media configured")
         player.media = media
         player.delegate = self
+        Diagnostics.log("VLC media attached")
         if item.initialSeekTime == nil,
            ProcessInfo.processInfo.environment["SMR_IGNORE_HISTORY"] != "1",
            let record = history.record(for: item.videoPath), record.position > 5 {
@@ -869,8 +877,10 @@ struct PlayerScreen: View {
     }
 
     init(item: PlaybackItem, settings: SettingsStore, client: SMBClient?) {
+        Diagnostics.log("PlayerScreen.init begin \(item.title) path=\(item.videoPath)")
         _model = StateObject(wrappedValue: VLCPlayerViewModel(item: item, client: client))
         self.settings = settings
+        Diagnostics.log("PlayerScreen.init done \(item.title)")
     }
 
     var body: some View {

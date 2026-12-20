@@ -79,6 +79,7 @@ struct HomeView: View {
             .fullScreenCover(item: $launcher.selected, onDismiss: {
                 Task { await load(silent: true) }
             }) { item in
+                let _ = Diagnostics.log("home open player \(item.title) needsVLC=\(item.needsVLC)")
                 if item.needsVLC {
                     PlayerScreen(item: item, settings: settings, client: launcher.client)
                 } else {

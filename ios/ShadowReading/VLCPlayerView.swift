@@ -35,11 +35,13 @@ struct VLCPlayerView: UIViewRepresentable {
     var onReady: (() -> Void)? = nil
 
     func makeUIView(context: Context) -> VLCPlayerContainerView {
+        Diagnostics.log("VLCPlayerView makeUIView")
         let view = VLCPlayerContainerView()
         view.backgroundColor = .black
         player.drawable = view
         view.onReady = { [weak player] in
             guard let player else { return }
+            Diagnostics.log("VLCPlayerView ready")
             player.drawable = view
             onReady?()
         }
