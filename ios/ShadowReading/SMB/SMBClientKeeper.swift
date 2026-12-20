@@ -36,12 +36,12 @@ final class SMBClientKeeper {
         Diagnostics.log("smb client retained count=\(count)")
     }
 
-    func invalidateAllForBackground() async {
+    func markAllStale() {
         lock.lock()
         let snapshot = clients
         lock.unlock()
         for client in snapshot {
-            await client.invalidateForBackground()
+            client.markStale()
         }
     }
 }

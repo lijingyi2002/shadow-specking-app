@@ -13,8 +13,11 @@ final class PlaybackLauncher: ObservableObject {
     func ensureClient(settings: SettingsStore) async throws -> SMBClient {
         Diagnostics.log("launcher.ensureClient begin cached=\(client != nil)")
         if let client {
-            Diagnostics.log("launcher.ensureClient reuse")
-            return client
+            if client.isConnected {
+                Diagnostics.log("launcher.ensureClient reuse")
+                return client
+            }
+            Diagnostics.log("launcher.ensureClient cached stale; connect new client")
         }
         let next = try settings.makeClient()
         Diagnostics.log("launcher.ensureClient connect begin")

@@ -45,6 +45,12 @@ final class SMBClient: @unchecked Sendable {
     private let lock = NSLock()
     private var connected = false
 
+    var isConnected: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return connected
+    }
+
     init(host: String, share: String, username: String, password: String, domain: String, port: UInt16 = 445) throws {
         let address = port == 445 ? "smb://\(host)" : "smb://\(host):\(port)"
         guard let url = URL(string: address), url.host != nil else {
@@ -73,6 +79,7 @@ final class SMBClient: @unchecked Sendable {
         lock.lock()
         connected = true
         lock.unlock()
+        Diagnostics.log("smb connected")
     }
 
     func disconnect() {
@@ -82,14 +89,11 @@ final class SMBClient: @unchecked Sendable {
         Task { try? await manager.disconnectShare() }
     }
 
-    /// App 进入后台后连接可能已不可用；标记断开，下次 SMB 操作会重新 connect。
-    func invalidateForBackground() async {
+    /// 只标记旧连接失效；不在后台异步断开，避免与前台重连/读取竞争。
+    func markStale() {
         lock.lock()
-        let wasConnected = connected
         connected = false
         lock.unlock()
-        guard wasConnected else { return }
-        try? await manager.disconnectShare()
     }
 
     /// 列举目录；返回目录在前、名称排序的稳定顺序。

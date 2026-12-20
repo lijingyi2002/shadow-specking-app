@@ -24,10 +24,8 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             Diagnostics.log("scene phase=\(phase) memoryMB=\(String(format: "%.1f", Self.memoryMB()))")
             if phase == .background {
-                Task {
-                    await SMBClientKeeper.shared.invalidateAllForBackground()
-                    Diagnostics.log("smb clients invalidated for background")
-                }
+                SMBClientKeeper.shared.markAllStale()
+                Diagnostics.log("smb clients marked stale for background")
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
