@@ -214,14 +214,27 @@ struct PlaybackSessionTests {
     }
 
     static func testOvershootFallback() {
-        let s = PlaybackSession()
-        s.load(lines: loveMonster)
-        _ = s.begin(.favorite(lineIndex: 1, start: 333.08), now: 0)
-        let actions = s.tick(time: 340.00, isPlaying: true, now: 0.1)
-        check(actions == [], "overshoot: no immediate autopause")
-        check(s.pendingNavigationIndex == nil, "overshoot: pending cleared")
-        check(s.favoriteJumpLineIndex == nil, "overshoot: favorite jump cleared")
-        check(s.currentIndex == 2, "overshoot: follows actual time (line 2)")
+        let history = PlaybackSession()
+        history.load(lines: loveMonster)
+        _ = history.begin(.history(position: 333.08), now: 0)
+        let historyActions = history.tick(time: 340.00, isPlaying: true, now: 0.1)
+        check(historyActions == [], "overshoot history: no immediate autopause")
+        check(history.pendingNavigationIndex == nil, "overshoot history: pending cleared")
+        check(history.favoriteJumpLineIndex == nil, "overshoot history: no favorite state")
+        check(history.currentIndex == 2, "overshoot history: follows actual time (line 2)")
+
+        // 收藏初始 Seek 慢于目标句尾时，不能丢掉“回句首”标记。
+        let favorite = PlaybackSession()
+        favorite.load(lines: loveMonster)
+        _ = favorite.begin(.favorite(lineIndex: 1, start: 333.08), now: 0)
+        let actions = favorite.tick(time: 340.00, isPlaying: true, now: 0.1)
+        check(actions == [], "overshoot favorite: no immediate autopause")
+        check(favorite.pendingNavigationIndex == nil, "overshoot favorite: pending cleared")
+        check(favorite.favoriteJumpLineIndex == 1, "overshoot favorite: rewind marker kept")
+        check(favorite.currentIndex == 1, "overshoot favorite: target line kept")
+        let rewind = favorite.tick(time: 340.10, isPlaying: true, now: 0.2)
+        check(hasPause(rewind), "overshoot favorite: pauses")
+        check(hasRewind(rewind, time: 333.10), "overshoot favorite: rewinds to line start")
     }
 
     static func testLoopAndContinuous() {

@@ -278,6 +278,14 @@ final class PlaybackSession {
                 pendingSeekTarget = nil
                 pendingDeadline = nil
                 pendingIsInitial = false
+                if favoriteJumpLineIndex == pending {
+                    // 收藏跳转：VLC4 初始 Seek 较慢时时间可能已经越过目标句尾，
+                    // 仍要锁定目标句并保留回句首标记，交由 grace/句尾自动暂停执行 rewind。
+                    currentIndex = pending
+                    graceUntil = now + config.graceDuration
+                    lastSubtitleTime = time - subtitleOffset
+                    return []
+                }
                 favoriteJumpLineIndex = nil
                 currentIndex = lineIndex(at: time - subtitleOffset)
                 lastSubtitleTime = time - subtitleOffset
