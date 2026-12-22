@@ -1,6 +1,10 @@
 # 播放架构：从双内核迁到 VLC-only
 
-> 决策日期：2026-12-18。当前状态：Phase 1/2 完成；Phase 3 已实现并通过真机回归（`PlaybackSession` 接入 VLC、VLC 默认、单 `PlayerScreen`、AVPlayer 降级为 `LegacyAVPlayerScreen` 回退）；Phase 4（删除旧 AVPlayer 页）待用户验收后评估。
+> 决策日期：2026-12-18。当前状态：Phase 1/2 完成；Phase 3 已实现并通过真机回归（`PlaybackSession` 接入 VLC、VLC 默认、单 `PlayerScreen`、AVPlayer 降级为 `LegacyAVPlayerScreen` 回退）；Phase 4（删除旧 AVPlayer 页）待执行。
+>
+> **2026-12-22 决策：AVPlayer 后续不再使用，播放统一走 VLCKit。** 回退开关
+> `SMR_PLAYBACK_ENGINE=avplayer` 与 `LegacyAVPlayerScreen` 只保留代码做历史对照，不再维护、
+> 不再作为新功能验收路径；Phase 4 执行时连同 `needsVLC` 分支一起删除。
 
 ## 1. 背景与决策
 
@@ -110,7 +114,7 @@
     - VPN/虚拟局域网下首页与 NAS 加载正常（v0.9.6 热修已合并）。
   - 2026-12-18 追加修复：往回跳 pending 被旧时间清掉（I-013，`pendingIsInitial` + 显式 `.rewind` 动作）、VLC 音频会话中断处理与慢供流诊断（I-014，待用户复测中段无声）；
   - 待用户验收项：录音、翻译/词汇、挡条设置面板、4K 字幕提取完成后的自动暂停、长时播放/耗电、音频中段无声复测；通过后进入 Phase 4。
-- **Phase 4 删除 AVPlayer 路径**：待用户验收后执行；删除 `LegacyAVPlayerScreen`/`LegacyAVPlayerViewModel` 与 `needsVLC` 分支，回滚依赖 tag。
+- **Phase 4 删除 AVPlayer 路径**：已决策执行（AVPlayer 不再使用），尚未动手；删除 `LegacyAVPlayerScreen`/`LegacyAVPlayerViewModel` 与 `needsVLC` 分支，回滚依赖 tag。删除前不再向该路径加新功能，也不做回归。
 
 ## 5. 测试入口
 

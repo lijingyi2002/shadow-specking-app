@@ -21,7 +21,7 @@
 - 剧集标题：文件名自带标题才显示（如 LoveMonster `S01E01. Sharing_With_Others_Day`）；Bluey 仅 `Bluey-01x01.mkv`，显示「第 1 集 / S1E01」，不伪造标题。
 
 ### 播放与学习
-- 默认统一播放页 `PlayerScreen`（**VLCKit 4.0 2026-12-17 构建** / libvlc 4.0.0-dev）：MP4/MOV/MKV/WebM/HEVC/Opus 一套引擎与 `PlaybackSession`；`SMR_PLAYBACK_ENGINE=avplayer` 可回退旧 `LegacyAVPlayerScreen`（Phase 4 评估删除）；
+- 默认统一播放页 `PlayerScreen`（**VLCKit 4.0 2026-12-17 构建** / libvlc 4.0.0-dev）：MP4/MOV/MKV/WebM/HEVC/Opus 一套引擎与 `PlaybackSession`；**AVPlayer 后续不再使用，播放统一走 VLC**——`SMR_PLAYBACK_ENGINE=avplayer` 只作为历史回退开关保留代码，不再维护，Phase 4 会连同 `LegacyAVPlayerScreen` 一起删除；
 - 锁屏/后台恢复：回前台自动重建 `LocalRangeServer` 监听，并新建 SMB 连接；VLCKit 4 构建包含 display layer flush 修复（vlc!11022）；
 - 架构、风险与阶段进度见 [`docs/PLAYBACK-ARCHITECTURE.md`](docs/PLAYBACK-ARCHITECTURE.md)；
 - 播放器内通过 App 本地 HTTP Range 服务读取 SMB（2MB 分块 + Range 缓存）；
@@ -85,16 +85,34 @@ ios/                    SwiftUI iPad App + XcodeGen 工程
                         BrowserView、LocalMediaView、SettingsView、VocabularyLibraryView、...
     RecorderController.swift  跟读录音（按句存储/回放/迁移）
     FavoriteSentenceStore.swift  句子收藏 JSON 存储
-tests/                  PlaybackSessionTests（纯逻辑）
-    Player/LocalRangeServer.swift
-    SMB/SMBClient.swift + AMSMB2（vendor）
+    Player/LocalRangeServer.swift  本地 HTTP Range 服务（Source 有上限 + unregister）
+    SMB/SMBClient.swift     AMSMB2 薄封装，所有 manager 调用经 SMBSerialGate 串行
+    SMB/SMBSerialGate.swift 跨 await 的串行闸门（AMSMB2 自身不串行化）
+tests/                  本机自动测试用例（归档，见下）
+    PlaybackSessionTests.swift   学习状态机纯逻辑
+    SMBSerialGateTests.swift     串行闸门互斥/抛错释放/等待者唤醒
+    LocalRangeServerTests.swift  Range 语义 + Source 淘汰/注销（本机起真实监听）
+    Support/                     新增套件共用的断言工具与测试替身
 vendor/AMSMB2           SMB2 依赖（已提交）
 vendor/VLCKit.framework       VLCKit 4.0 2026-12-17，不提交；bootstrap-vlckit4.sh 下载
 scripts/                bootstrap、build-core、generate-xcode、build-device、bootstrap-vlc、
-                        make-test-media、start-test-smb
+                        make-test-media、start-test-smb、test-*
 docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/ISSUES/TOKEN-LOG、
                         UI-REDESIGN、design/（mockup + 图标源文件）、evidence/
 ```
+
+## 自动测试（本机，不依赖 NAS / 设备）
+
+```bash
+./scripts/test-all.sh               # 一次跑完下面三套
+./scripts/test-playback-session.sh  # PlaybackSession 纯逻辑（93 项）
+./scripts/test-smb-gate.sh          # SMBSerialGate 互斥与唤醒（14 项）
+./scripts/test-range-server.sh      # LocalRangeServer Range/Source 生命周期（45 项）
+```
+
+用例归档在 `tests/`：`PlaybackSessionTests`（状态机）、`SMBSerialGateTests`（闸门）、
+`LocalRangeServerTests`（真实 NWListener + 本机 HTTP，替身在 `tests/Support/RangeServerStubs.swift`）。
+新增套件都带 60s 看门狗，套件挂死会以非零码退出。
 
 ## 构建
 
@@ -104,13 +122,21 @@ docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/
 ./scripts/bootstrap.sh          # XcodeGen + JDK 21 + Gradle + impacket
 ./scripts/bootstrap-vlckit4.sh # VLCKit 4.0 2026-12-17（约 874MB zip，仓库不提交）
 ./scripts/build-core.sh         # 编译 KMP SRT/Vocab framework
-./scripts/generate-xcode.sh     # 生成 Xcode 工程
-./scripts/test-playback-session.sh  # PlaybackSession 纯逻辑测试（93 项，不依赖 NAS/设备）
+./scripts/generate-xcode.sh     # 生成 Xcode 工程（新增 Swift 文件后必须重跑）
 xcodebuild -project ios/ShadowReading.xcodeproj -scheme ShadowReading \
   -configuration Debug -destination 'platform=iOS,id=<UDID>' \
   -derivedDataPath ios/DerivedData -allowProvisioningUpdates build
 xcrun devicectl device install app --device <UDID> \
   ios/DerivedData/Build/Products/Debug-iphoneos/ShadowReading.app
+```
+
+不签名编译验证（CI / 无证书时）：
+
+```bash
+xcodebuild -project ios/ShadowReading.xcodeproj -scheme ShadowReading \
+  -configuration Debug -destination 'generic/platform=iOS' \
+  -derivedDataPath ios/DerivedData \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 ```
 
 首次运行：在设置页填写 NAS 地址/端口/共享名（如 `videos/eason`）/账号/密码并保存；未保存配置时根视图显示设置页。
@@ -133,7 +159,7 @@ xcrun devicectl device process launch --device <UDID> \
 | `SMR_AUTOSHOW_NAME=Bluey` | 自动进入匹配的节目页 |
 | `SMR_NAV_STRESS=1` + `SMR_NAV_STRESS_MODE=next\|prev\|multi\|autopause` + `SMR_NAV_STRESS_COUNT` | 导航/自动暂停压力测试，写 `Documents/navigation-stress.log` |
 | `SMR_AUTOOPEN_FAVORITE=1` + `SMR_AUTOOPEN_FAVORITE_INDEX` | 自动打开指定收藏句子（测试跳转） |
-| `SMR_PLAYBACK_ENGINE=avplayer` | 回退到旧 AVPlayer 页（默认走统一 VLC `PlayerScreen`） |
+| `SMR_PLAYBACK_ENGINE=avplayer` | 已废弃：仅回退到旧 AVPlayer 页做对照，默认走统一 VLC `PlayerScreen` |
 | `SMR_DEBUG_LOCAL=1` + `SMR_AUTOOPEN_LOCAL=1` | 打开本地视频页并自动播放第一个本地视频（无需 NAS，配合 `SMR_PLAYBACK_ENGINE` 做 A/B） |
 | `SMR_DEBUG_OFFLINE=1` | 强制离线首页（测试离线 UI） |
 | `SMR_DEBUG_SETTINGS=1` / `SMR_DEBUG_PARENT=1` / `SMR_DEBUG_FAVORITES=1` | 直接打开设置/家长/收藏页调试截图 |
@@ -152,7 +178,8 @@ xcrun devicectl device process launch --device <UDID> \
 
 ## 已知问题 / 待验证
 
-- **I-001**：AVPlayer 回退路径的旧问题不影响本分支默认 VLC 播放路径；
+- **I-001**：AVPlayer 回退路径的旧问题不影响本分支默认 VLC 播放路径；AVPlayer 后续不再使用，该项随 Phase 4 删除 `LegacyAVPlayerScreen` 一并关闭；
+- SMB 并发：`SMBClient` 的所有 AMSMB2 调用经 `SMBSerialGate` 串行（缩略图、目录浏览、Range 读取共用一个 client）；代价是这些调用不再并行——若首页缩略图变慢，可给 `ThumbnailStore` 单独一个 client；
 - 网络：VPN/虚拟局域网（utun/ipsec/ppp 等）已识别为可用；纯蜂窝无隧道仍走离线页；离线页「再试一次」可强制尝试 SMB（v0.9.6）；
 - **I-008**：无 WLAN 后台看门狗崩溃已按崩溃栈修复（v0.9.4+），待用户真机“拿出 WLAN → 最小化 → 再打开”验证；
 - `Q` 按住录音尚未用外接键盘验收；

@@ -34,7 +34,9 @@ struct FavoritesView: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .fullScreenCover(item: $launcher.selected) { item in
+            .fullScreenCover(item: $launcher.selected, onDismiss: {
+                launcher.releaseRangeSource()
+            }) { item in
                 if item.needsVLC {
                     PlayerScreen(item: item, settings: settings, client: launcher.client)
                 } else {

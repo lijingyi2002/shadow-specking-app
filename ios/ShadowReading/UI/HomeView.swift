@@ -105,6 +105,7 @@ struct HomeView: View {
                 }
             }
             .fullScreenCover(item: $launcher.selected, onDismiss: {
+                launcher.releaseRangeSource()
                 Task { await load(silent: true) }
             }) { item in
                 let _ = Diagnostics.log("home open player \(item.title) needsVLC=\(item.needsVLC)")

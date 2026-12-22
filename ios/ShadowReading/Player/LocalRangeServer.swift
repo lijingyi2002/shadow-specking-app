@@ -1,9 +1,9 @@
 import Foundation
 import Network
 
-/// 把 SMB 文件包装成 App 内 localhost HTTP Range 服务，交给 AVPlayer。
+/// 把 SMB 文件包装成 App 内 localhost HTTP Range 服务，交给播放器。
 ///
-/// 这样播放器只认标准 HTTP，不需要知道 SMB；后面加 MKV/VLCKit 时也能复用同一个数据源。
+/// 这样播放器只认标准 HTTP，不需要知道 SMB；VLCKit 与迁移期 AVPlayer 共用同一个数据源。
 final class LocalRangeServer {
     struct Source {
         let client: SMBClient
@@ -13,10 +13,15 @@ final class LocalRangeServer {
         let cache: RangeCache
     }
 
+    /// 同时保留的 Source 上限：正在播放的 + 上一个（切换剧集时旧播放器可能还在收尾）。
+    /// 每个 Source 带一份最多 300MB 的 RangeCache，不设上限会随观看集数线性涨内存。
+    static let maxSources = 2
+
     private let listener: NWListener
     private let queue = DispatchQueue(label: "com.lizhenbang.shadowreading.range", qos: .userInitiated)
     private let lock = NSLock()
     private var sources: [String: Source] = [:]
+    private var order: [String] = []
     private(set) var port: UInt16 = 0
     private var started = false
 
@@ -60,10 +65,11 @@ final class LocalRangeServer {
         port = 0
         lock.lock()
         sources.removeAll()
+        order.removeAll()
         lock.unlock()
     }
 
-    /// 注册一个 SMB 文件，返回给 AVPlayer 的 localhost URL。
+    /// 注册一个 SMB 文件，返回给播放器的 localhost URL。
     func register(path: String, size: Int64, client: SMBClient) -> URL? {
         let token = UUID().uuidString.replacingOccurrences(of: "-", with: "")
         let ext = (path as NSString).pathExtension.lowercased()
@@ -73,6 +79,7 @@ final class LocalRangeServer {
         case "mov": contentType = "video/quicktime"
         default: contentType = "application/octet-stream"
         }
+        guard port != 0, let url = URL(string: "http://localhost:\(port)/v/\(token)") else { return nil }
         lock.lock()
         sources[token] = Source(
             client: client,
@@ -81,9 +88,42 @@ final class LocalRangeServer {
             contentType: contentType,
             cache: RangeCache(totalSize: size)
         )
+        order.append(token)
+        var evicted = 0
+        while order.count > Self.maxSources {
+            let oldest = order.removeFirst()
+            if sources.removeValue(forKey: oldest) != nil { evicted += 1 }
+        }
+        let kept = sources.count
         lock.unlock()
-        guard port != 0, let url = URL(string: "http://localhost:\(port)/v/\(token)") else { return nil }
+        if evicted > 0 {
+            Diagnostics.log("range source evicted count=\(evicted) kept=\(kept)")
+        }
         return url
+    }
+
+    /// 播放结束/切换时释放某个 Source 及其 Range 缓存。
+    func unregister(url: URL) {
+        guard let token = Self.token(from: url) else { return }
+        lock.lock()
+        let removed = sources.removeValue(forKey: token) != nil
+        order.removeAll { $0 == token }
+        let kept = sources.count
+        lock.unlock()
+        if removed {
+            Diagnostics.log("range source unregistered kept=\(kept)")
+        }
+    }
+
+    /// 当前保留的 Source 数量（诊断/测试用）。
+    var sourceCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return sources.count
+    }
+
+    private static func token(from url: URL) -> String? {
+        url.path.split(separator: "/").last.map(String.init)
     }
 
     private func source(for token: String) -> Source? {

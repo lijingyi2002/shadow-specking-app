@@ -9,6 +9,7 @@ final class PlaybackLauncher: ObservableObject {
 
     private(set) var client: SMBClient?
     private var server: LocalRangeServer?
+    private var registeredURL: URL?
 
     func ensureClient(settings: SettingsStore) async throws -> SMBClient {
         Diagnostics.log("launcher.ensureClient begin cached=\(client != nil)")
@@ -31,7 +32,15 @@ final class PlaybackLauncher: ObservableObject {
     func resetRangeServer() {
         server?.stop()
         server = nil
+        registeredURL = nil
         Diagnostics.log("range server reset for foreground")
+    }
+
+    /// 播放器关闭后释放 Range Source 及其缓存；不释放会一直占着最多 300MB 的分块缓存。
+    func releaseRangeSource() {
+        guard let url = registeredURL else { return }
+        server?.unregister(url: url)
+        registeredURL = nil
     }
 
     func openSMB(path: String, title: String, size: Int64, settings: SettingsStore, initialSeek: Double? = nil) async {
@@ -62,6 +71,7 @@ final class PlaybackLauncher: ObservableObject {
             guard let url = rangeServer.register(path: path, size: resolvedSize, client: client) else {
                 throw SMBClientError.invalidAddress
             }
+            registeredURL = url
             Diagnostics.log("openSMB register done")
             step = "subtitle"
             Diagnostics.log("openSMB subtitle begin")

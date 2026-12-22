@@ -41,6 +41,7 @@ struct BrowserView: View {
     @State private var items: [SMBItem] = []
     @State private var client: SMBClient?
     @State private var server: LocalRangeServer?
+    @State private var registeredURL: URL?
     @State private var selected: PlaybackItem?
     @State private var loading = true
     @State private var error: String?
@@ -205,7 +206,12 @@ struct BrowserView: View {
                 Task { await reload() }
             }
         }
-        .fullScreenCover(item: $selected) { item in
+        .fullScreenCover(item: $selected, onDismiss: {
+            if let url = registeredURL {
+                server?.unregister(url: url)
+                registeredURL = nil
+            }
+        }) { item in
             if item.needsVLC {
                 PlayerScreen(item: item, settings: settings, client: client)
             } else if let client {
@@ -306,6 +312,7 @@ struct BrowserView: View {
             guard let url = rangeServer.register(path: item.path, size: size, client: client) else {
                 throw SMBClientError.invalidAddress
             }
+            registeredURL = url
             let subtitle = try await client.findSubtitle(for: item.path)
             selected = PlaybackItem(
                 title: item.name,

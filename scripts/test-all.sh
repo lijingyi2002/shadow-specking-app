@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# 本机可跑的全部自动测试（不需要 NAS / 设备）。
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+echo "== PlaybackSession 纯逻辑 =="
+"$ROOT/scripts/test-playback-session.sh"
+
+echo
+echo "== SMBSerialGate 串行闸门 =="
+"$ROOT/scripts/test-smb-gate.sh"
+
+echo
+echo "== LocalRangeServer Range/Source 生命周期 =="
+"$ROOT/scripts/test-range-server.sh"
+
+echo
+echo "全部本机测试通过"

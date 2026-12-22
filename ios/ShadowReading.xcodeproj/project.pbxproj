@@ -38,6 +38,7 @@
 		8BF3A2CE9FBDF1AC2EBA9DC5 /* SharedSRT.swift in Sources */ = {isa = PBXBuildFile; fileRef = 718D6DCD5ADA920C4527BC69 /* SharedSRT.swift */; };
 		8D4567F2F9ECAF099C15355D /* PlaybackSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C023F174E583C9A1598401 /* PlaybackSession.swift */; };
 		91B4E22A746DAE6605125673 /* SMBClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56BEC93671B5A3BAAB875B17 /* SMBClient.swift */; };
+		94DFE1DCCC93A139014C480A /* SMBSerialGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B742160A84B905284D819D2 /* SMBSerialGate.swift */; };
 		A0CF1917E6D762026FA28489 /* VocabularyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A7D8D8E4404EBB12DCB0479 /* VocabularyStore.swift */; };
 		A2DFD760282242226FA19DD4 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5172AB40013442511AEDD54 /* SettingsStore.swift */; };
 		A56B439B321A8E091DB9733C /* FavoriteSentenceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79104B6B7D9170A8B96D9CB8 /* FavoriteSentenceStore.swift */; };
@@ -100,6 +101,7 @@
 		46F5011BE4A12356B47C5F07 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		4FE166DA0937114DBCB59840 /* PlaybackLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackLauncher.swift; sourceTree = "<group>"; };
 		56BEC93671B5A3BAAB875B17 /* SMBClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBClient.swift; sourceTree = "<group>"; };
+		5B742160A84B905284D819D2 /* SMBSerialGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBSerialGate.swift; sourceTree = "<group>"; };
 		5E81E29E7B93B757BC38BFCE /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		63F81C4248B9916AB46AF702 /* PlaybackHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackHistoryStore.swift; sourceTree = "<group>"; };
 		6B4BCA76FD10CDF862536B1E /* LocalMediaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMediaView.swift; sourceTree = "<group>"; };
@@ -204,6 +206,7 @@
 			children = (
 				56BEC93671B5A3BAAB875B17 /* SMBClient.swift */,
 				B74113477B39D8E901D0795C /* SMBClientKeeper.swift */,
+				5B742160A84B905284D819D2 /* SMBSerialGate.swift */,
 			);
 			path = SMB;
 			sourceTree = "<group>";
@@ -398,6 +401,7 @@
 				EA3FBC9CCFB5CBCEB09005A9 /* RootView.swift in Sources */,
 				91B4E22A746DAE6605125673 /* SMBClient.swift in Sources */,
 				B44F107AF245B298EA204487 /* SMBClientKeeper.swift in Sources */,
+				94DFE1DCCC93A139014C480A /* SMBSerialGate.swift in Sources */,
 				7A5E80002DC55AC42565E377 /* SRTParser.swift in Sources */,
 				A2DFD760282242226FA19DD4 /* SettingsStore.swift in Sources */,
 				3DD2F246CFF802D03E080595 /* SettingsView.swift in Sources */,

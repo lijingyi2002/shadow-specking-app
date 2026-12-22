@@ -3,6 +3,9 @@ import AVKit
 import SwiftUI
 import Translation
 
+// 已废弃（2026-12-22 决策）：播放统一走 VLCKit `PlayerScreen`，AVPlayer 后续不再使用。
+// 这里只保留 `SMR_PLAYBACK_ENGINE=avplayer` 历史对照，不再维护；Phase 4 会整文件删除。
+
 @MainActor
 final class LegacyAVPlayerViewModel: ObservableObject {
     let item: PlaybackItem
