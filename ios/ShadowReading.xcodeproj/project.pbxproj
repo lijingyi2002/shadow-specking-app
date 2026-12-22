@@ -15,7 +15,6 @@
 		1541FA1685A795D7790AE5C6 /* VLCPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BBC52F3CA5C5AE4F0BB47B8 /* VLCPlayerView.swift */; };
 		18CB9120CED28394A99C21A9 /* VLCKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 148F162152FE0D88EA001653 /* VLCKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		21C15A50FBD1D32995F20A4D /* VLCProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACF580F9266357284CD7B78F /* VLCProbe.swift */; };
-		2453D581C4C0FE080AC9D99A /* VocabularyLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CE9DAF27E5547E7F4A525D4 /* VocabularyLibraryView.swift */; };
 		278B5BAD3670BA85A3A7FD7B /* PlaybackHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63F81C4248B9916AB46AF702 /* PlaybackHistoryStore.swift */; };
 		29FDE1CDF9E431A84BC630D9 /* DictionaryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6FF08BE8F963B1374E1EBAB /* DictionaryService.swift */; };
 		324B11C7D74DCCB1A38B8901 /* TranslationCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DE5B656D566F9A215D67383 /* TranslationCache.swift */; };
@@ -51,6 +50,7 @@
 		BD5D0D2C2C4D868354D10ADF /* VocabularySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE9D223A216D45C5DE6B8F20 /* VocabularySheet.swift */; };
 		C3D3571EFB848CD02F0D035E /* MKVSubtitleExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */; };
 		CA60C4FA3B816F62AFF27287 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9AEC476137CD08E73146C7F /* HomeView.swift */; };
+		D07D11EE96789C7F89F8DFB7 /* VocabularyPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB1B1BAE2211AEB8F1857CC2 /* VocabularyPage.swift */; };
 		D26247A7CD5AAFBCBC34A7B0 /* ParentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9849D0DEFD5F05DC8DF514C0 /* ParentView.swift */; };
 		D4B38781C890702BE716E249 /* ShortcutSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA8491D470F93E708E474E6 /* ShortcutSettings.swift */; };
 		DD696F04D06305CA1C806E9C /* VocabularyReviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4D1B5CD3B70BAE623AAD10F /* VocabularyReviewView.swift */; };
@@ -59,6 +59,7 @@
 		E478B59F870B6A2FF3EF3A6E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 7DF8ACB92C15FC8ED2617532 /* Assets.xcassets */; };
 		EA3FBC9CCFB5CBCEB09005A9 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 871020A0DDD5CE9B77F49490 /* RootView.swift */; };
 		EACC664B75573271D5619982 /* SharedVocabulary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F30D6D1B40935E034F3D899 /* SharedVocabulary.swift */; };
+		EFFCDCD9A367C935E4D6E62A /* ShowsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 297E31A51D4BEEB439176AF6 /* ShowsPage.swift */; };
 		F1ED334936A226252FCB6B37 /* AMSMB2 in Frameworks */ = {isa = PBXBuildFile; productRef = C9C1E9925CE5A3C059419B20 /* AMSMB2 */; };
 		F4ED7ABF8FD113230DDAF36E /* AISentenceLearning.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A55F999914994D73DF2CD3D /* AISentenceLearning.swift */; };
 		F835D19872C5A0CD6140666B /* Diagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B19C87D97C119E35DEE0A3F /* Diagnostics.swift */; };
@@ -91,9 +92,9 @@
 		1BAD1721DA84D8557845A828 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1F30D6D1B40935E034F3D899 /* SharedVocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedVocabulary.swift; sourceTree = "<group>"; };
 		2652C3260C5AF5EB449079CC /* HardsubMaskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardsubMaskView.swift; sourceTree = "<group>"; };
+		297E31A51D4BEEB439176AF6 /* ShowsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShowsPage.swift; sourceTree = "<group>"; };
 		2B19C87D97C119E35DEE0A3F /* Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diagnostics.swift; sourceTree = "<group>"; };
 		2C1EAFCD7DEBD2AA02FB905E /* BrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserView.swift; sourceTree = "<group>"; };
-		2CE9DAF27E5547E7F4A525D4 /* VocabularyLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularyLibraryView.swift; sourceTree = "<group>"; };
 		2DA8491D470F93E708E474E6 /* ShortcutSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutSettings.swift; sourceTree = "<group>"; };
 		3153FC62AB1EC7AD7C4E810A /* PlayerLayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerLayerView.swift; sourceTree = "<group>"; };
 		3320F1CF4D15D3F455A9621B /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
@@ -138,6 +139,7 @@
 		DAB6922797549510A8F1D71F /* SRTCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SRTCore.framework; path = ../core/build/bin/iosArm64/debugFramework/SRTCore.framework; sourceTree = "<group>"; };
 		DE9D223A216D45C5DE6B8F20 /* VocabularySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularySheet.swift; sourceTree = "<group>"; };
 		E3C023F174E583C9A1598401 /* PlaybackSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSession.swift; sourceTree = "<group>"; };
+		EB1B1BAE2211AEB8F1857CC2 /* VocabularyPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularyPage.swift; sourceTree = "<group>"; };
 		F9AEC476137CD08E73146C7F /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		FCCC20BD9BE93C45701BBD98 /* PlayerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerScreen.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -176,7 +178,6 @@
 				FCCC20BD9BE93C45701BBD98 /* PlayerScreen.swift */,
 				5E81E29E7B93B757BC38BFCE /* SettingsView.swift */,
 				769DA9E13D16227BA9786D67 /* TranscriptPane.swift */,
-				2CE9DAF27E5547E7F4A525D4 /* VocabularyLibraryView.swift */,
 				D4D1B5CD3B70BAE623AAD10F /* VocabularyReviewView.swift */,
 				DE9D223A216D45C5DE6B8F20 /* VocabularySheet.swift */,
 			);
@@ -222,7 +223,9 @@
 				9849D0DEFD5F05DC8DF514C0 /* ParentView.swift */,
 				4FE166DA0937114DBCB59840 /* PlaybackLauncher.swift */,
 				816FF020C861360B99CB8372 /* ShowPage.swift */,
+				297E31A51D4BEEB439176AF6 /* ShowsPage.swift */,
 				A153AAEAD9F984061F4E8412 /* ThumbnailStore.swift */,
+				EB1B1BAE2211AEB8F1857CC2 /* VocabularyPage.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -409,6 +412,7 @@
 				EACC664B75573271D5619982 /* SharedVocabulary.swift in Sources */,
 				D4B38781C890702BE716E249 /* ShortcutSettings.swift in Sources */,
 				6EE810D413AE7156B0BC7A37 /* ShowPage.swift in Sources */,
+				EFFCDCD9A367C935E4D6E62A /* ShowsPage.swift in Sources */,
 				7B57BE2DCB983BC8D169A5F9 /* SubtitleSegmenter.swift in Sources */,
 				A811143B6C8115CF721A3C5A /* SubtitleWordTap.swift in Sources */,
 				13B730AD6A5568E2D751DD16 /* ThumbnailStore.swift in Sources */,
@@ -418,7 +422,7 @@
 				6D8D45926742B8C53AADADE7 /* VLCNativeClock.m in Sources */,
 				1541FA1685A795D7790AE5C6 /* VLCPlayerView.swift in Sources */,
 				21C15A50FBD1D32995F20A4D /* VLCProbe.swift in Sources */,
-				2453D581C4C0FE080AC9D99A /* VocabularyLibraryView.swift in Sources */,
+				D07D11EE96789C7F89F8DFB7 /* VocabularyPage.swift in Sources */,
 				DD696F04D06305CA1C806E9C /* VocabularyReviewView.swift in Sources */,
 				BD5D0D2C2C4D868354D10ADF /* VocabularySheet.swift in Sources */,
 				A0CF1917E6D762026FA28489 /* VocabularyStore.swift in Sources */,

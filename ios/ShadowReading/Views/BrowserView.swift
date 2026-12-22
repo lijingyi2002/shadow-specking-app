@@ -48,7 +48,6 @@ struct BrowserView: View {
     @State private var opening = false
     @State private var showSettings = false
     @State private var showLocalMedia = false
-    @State private var showVocabularyLibrary = false
     @State private var autoOpened = false
     @State private var favorites: [String]
 
@@ -151,14 +150,6 @@ struct BrowserView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
-                    showVocabularyLibrary = true
-                } label: {
-                    Image(systemName: "text.book.closed")
-                }
-                .help("词汇工坊")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
                     toggleFavorite()
                 } label: {
                     Image(systemName: favorites.contains(path) ? "bookmark.fill" : "bookmark")
@@ -186,9 +177,6 @@ struct BrowserView: View {
         }
         .sheet(isPresented: $showLocalMedia) {
             LocalMediaView(settings: settings)
-        }
-        .sheet(isPresented: $showVocabularyLibrary) {
-            VocabularyLibraryView()
         }
         .sheet(isPresented: $showSettings) {
             NavigationStack {

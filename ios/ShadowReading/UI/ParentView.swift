@@ -7,7 +7,6 @@ struct ParentView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showLocal = false
-    @State private var showVocabulary = false
     @State private var showRawBrowser = false
 
     var body: some View {
@@ -34,11 +33,6 @@ struct ParentView: View {
                             showLocal = true
                         } label: {
                             Label("本地视频", systemImage: "play.rectangle.on.rectangle")
-                        }
-                        Button {
-                            showVocabulary = true
-                        } label: {
-                            Label("词汇工坊", systemImage: "text.book.closed")
                         }
                         Button {
                             showRawBrowser = true
@@ -75,9 +69,6 @@ struct ParentView: View {
             }
             .sheet(isPresented: $showLocal) {
                 LocalMediaView(settings: settings)
-            }
-            .sheet(isPresented: $showVocabulary) {
-                VocabularyLibraryView()
             }
             .sheet(isPresented: $showRawBrowser) {
                 NavigationStack {

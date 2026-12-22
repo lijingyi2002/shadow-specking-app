@@ -80,12 +80,13 @@ struct WordMeaningSheet: View {
     let videoPath: String
     @Environment(\.dismiss) private var dismiss
     @State private var translation: String?
+    @State private var sentenceTranslation: String?
     @State private var errorMessage: String?
     @State private var isLoading = false
     @State private var senses: [DictionarySense] = []
     @State private var dictionaryLoading = false
     @State private var config: TranslationSession.Configuration?
-    @StateObject private var speaker = VocabularySpeaker()
+    @StateObject private var speaker = VocabularySpeaker.shared
 
     init(entry: VocabEntry, videoPath: String) {
         self.word = entry.word
@@ -130,7 +131,7 @@ struct WordMeaningSheet: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(sentence)
                                 .font(.system(size: 18, design: .serif))
-                            if let cn = sentenceCN, !cn.isEmpty {
+                            if let cn = sentenceTranslation ?? sentenceCN, !cn.isEmpty {
                                 Text(cn).font(.callout).foregroundStyle(.secondary)
                             }
                         }
@@ -153,7 +154,7 @@ struct WordMeaningSheet: View {
                             } else {
                                 Text("尚未翻译").foregroundStyle(.secondary)
                             }
-                            Button("重新翻译") {
+                            Button(translation == nil ? "翻译" : "重新翻译") {
                                 startTranslation()
                             }
                             .buttonStyle(.bordered)
@@ -213,7 +214,7 @@ struct WordMeaningSheet: View {
             .task {
                 Diagnostics.log("word lookup sheet word=\(word)")
                 Diagnostics.log("word voices \(VocabularySpeaker.describeVoices())")
-                startTranslation()
+                speaker.prewarm()
                 dictionaryLoading = true
                 senses = await DictionaryService.lookup(word)
                 dictionaryLoading = false
@@ -241,6 +242,7 @@ struct WordMeaningSheet: View {
 
     private func startTranslation() {
         guard !isLoading else { return }
+        var needsConfig = false
         if let cached = TranslationCache.shared.get(
             videoPath: videoPath,
             provider: "apple-word",
@@ -248,34 +250,82 @@ struct WordMeaningSheet: View {
             source: word
         ) {
             translation = cached
-            return
+        } else {
+            needsConfig = true
         }
-        config = TranslationSession.Configuration(
-            source: Locale.Language(identifier: "en"),
-            target: Locale.Language(identifier: "zh-Hans")
-        )
+        if (sentenceTranslation ?? sentenceCN)?.isEmpty != false, !sentence.isEmpty {
+            if let cached = TranslationCache.shared.get(
+                videoPath: videoPath,
+                provider: "apple",
+                target: "zh-Hans",
+                source: sentence
+            ) {
+                sentenceTranslation = cached
+                persistSentenceCN(cached)
+            } else {
+                needsConfig = true
+            }
+        }
+        if needsConfig {
+            config = TranslationSession.Configuration(
+                source: Locale.Language(identifier: "en"),
+                target: Locale.Language(identifier: "zh-Hans")
+            )
+        }
     }
 
     private func translate(_ session: TranslationSession) async {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
+        let needWord = translation == nil
+        let needSentence = (sentenceTranslation ?? sentenceCN)?.isEmpty != false && !sentence.isEmpty
+        var wordFailed: Error?
         do {
             try await session.prepareTranslation()
-            let response = try await session.translate(word)
-            translation = response.targetText
-            Diagnostics.log("word translation ok word=\(word) result=\(response.targetText)")
-            TranslationCache.shared.set(
-                videoPath: videoPath,
-                provider: "apple-word",
-                target: "zh-Hans",
-                source: word,
-                translation: response.targetText
-            )
+            if needWord {
+                let response = try await session.translate(word)
+                translation = response.targetText
+                Diagnostics.log("word translation ok word=\(word) result=\(response.targetText)")
+                TranslationCache.shared.set(
+                    videoPath: videoPath,
+                    provider: "apple-word",
+                    target: "zh-Hans",
+                    source: word,
+                    translation: response.targetText
+                )
+            }
         } catch {
-            errorMessage = "翻译失败：\(error.localizedDescription)"
-            Diagnostics.log("word translation failed word=\(word) error=\(error.localizedDescription)")
+            wordFailed = error
         }
+        // 原句单独翻：句子可能包含符号/太长而失败，不能连累单词翻译。
+        if needSentence {
+            do {
+                let response = try await session.translate(sentence)
+                let text = response.targetText
+                sentenceTranslation = text
+                Diagnostics.log("sentence translation ok word=\(word) chars=\(text.count)")
+                TranslationCache.shared.set(
+                    videoPath: videoPath,
+                    provider: "apple",
+                    target: "zh-Hans",
+                    source: sentence,
+                    translation: text
+                )
+                persistSentenceCN(text)
+            } catch {
+                Diagnostics.log("sentence translation failed word=\(word) error=\(error.localizedDescription)")
+            }
+        }
+        if let wordFailed {
+            errorMessage = "翻译失败：\(wordFailed.localizedDescription)"
+            Diagnostics.log("word translation failed word=\(word) error=\(wordFailed.localizedDescription)")
+        }
+    }
+
+    /// 把翻译出的原句中文写回词汇库，下次打开不需要再翻。
+    private func persistSentenceCN(_ text: String) {
+        VocabularyStore.shared.updateSentenceCNs([(word: word, videoPath: videoPath, sentenceCN: text)])
     }
 
     private func formatTime(_ seconds: Double) -> String {

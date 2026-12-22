@@ -8,6 +8,7 @@ struct ShowPage: View {
     var onHome: () -> Void
     var onShows: () -> Void
     var onLocal: () -> Void
+    var onVocab: () -> Void
     var onSearch: () -> Void
     var onParent: () -> Void
 
@@ -32,6 +33,7 @@ struct ShowPage: View {
                     onHome: onHome,
                     onShows: onShows,
                     onLocal: onLocal,
+                    onVocab: onVocab,
                     onSearch: onSearch,
                     onParent: onParent
                 )

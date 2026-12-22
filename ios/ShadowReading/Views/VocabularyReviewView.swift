@@ -13,17 +13,26 @@ enum SpeechAccent: String, CaseIterable, Identifiable {
 
 @MainActor
 final class VocabularySpeaker: ObservableObject {
+    /// 全局共享：AVSpeechSynthesizer 的首次发音要付出引擎初始化 + 音色加载的冷启动延迟，
+    /// 每个词卡都新建一个实例会让「第一次点喇叭」每次都卡一下。
+    static let shared = VocabularySpeaker()
+
     private let synthesizer = AVSpeechSynthesizer()
+    private var lastPrewarm: Date?
+    private static var voiceCache: [SpeechAccent: AVSpeechSynthesisVoice] = [:]
 
     /// 两种口音统一用同一种性别，避免美音女声 + 英音男声听起来像两个人。
     static let preferredGender: AVSpeechSynthesisVoiceGender = .female
 
     static func voice(for accent: SpeechAccent) -> AVSpeechSynthesisVoice? {
+        if let cached = voiceCache[accent] { return cached }
         let sameLanguage = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == accent.rawValue }
         let sameGender = sameLanguage.filter { $0.gender == preferredGender }
-        if let matched = bestQuality(sameGender) { return matched }
-        if let fallback = bestQuality(sameLanguage) { return fallback }
-        return AVSpeechSynthesisVoice(language: accent.rawValue)
+        let resolved = bestQuality(sameGender)
+            ?? bestQuality(sameLanguage)
+            ?? AVSpeechSynthesisVoice(language: accent.rawValue)
+        if let resolved { voiceCache[accent] = resolved }
+        return resolved
     }
 
     private static func bestQuality(_ voices: [AVSpeechSynthesisVoice]) -> AVSpeechSynthesisVoice? {
@@ -44,14 +53,52 @@ final class VocabularySpeaker: ObservableObject {
         }.joined(separator: " ")
     }
 
+    /// 预热：用静音朗读把两种音色的语音引擎提前加载好（引擎闲置一会儿会重新变冷）。
+    /// 正在朗读时跳过，避免打断用户正在听的发音。
+    func prewarm() {
+        guard !synthesizer.isSpeaking, !synthesizer.isPaused else { return }
+        if let lastPrewarm, Date().timeIntervalSince(lastPrewarm) < 5 { return }
+        lastPrewarm = Date()
+        ensureSession()
+        for accent in SpeechAccent.allCases {
+            let utterance = AVSpeechUtterance(string: " ")
+            utterance.voice = Self.voice(for: accent)
+            utterance.volume = 0
+            utterance.rate = 0.45
+            synthesizer.speak(utterance)
+        }
+        Diagnostics.log("speech prewarm")
+    }
+
+    /// 确保音频会话已激活：首次发音前若会话未激活，要现场激活，开头一小段会被吞掉/卡一下。
+    private func ensureSession() {
+        let session = AVAudioSession.sharedInstance()
+        if session.category.rawValue != AVAudioSession.Category.playback.rawValue {
+            try? session.setCategory(.playback, mode: .spokenAudio, options: [])
+        }
+        try? session.setActive(true)
+    }
+
     func speak(_ text: String, accent: SpeechAccent = .us) {
-        synthesizer.stopSpeaking(at: .immediate)
+        ensureSession()
         let utterance = AVSpeechUtterance(string: text)
         let voice = Self.voice(for: accent)
         utterance.voice = voice
         utterance.rate = 0.45
-        Diagnostics.log("speak word=\(text) accent=\(accent.rawValue) voice=\(voice?.name ?? "-")")
-        synthesizer.speak(utterance)
+        // 留一点前导静音，让语音引擎/音频管线先就绪再出声。
+        utterance.preUtteranceDelay = 0.08
+        Diagnostics.log("speak word=\(text) accent=\(accent.rawValue) voice=\(voice?.name ?? "-") speaking=\(synthesizer.isSpeaking)")
+        if synthesizer.isSpeaking || synthesizer.isPaused {
+            // stopSpeaking(.immediate) 异步生效，紧接着 speak 会被吞掉或发音中途停顿一拍；
+            // 先停，等一拍再读。
+            synthesizer.stopSpeaking(at: .immediate)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                self?.synthesizer.speak(utterance)
+            }
+        } else {
+            synthesizer.speak(utterance)
+        }
     }
 
     func stop() {
@@ -75,7 +122,7 @@ struct ReviewView: View {
     @State private var selected: GlobalVocabEntry?
     @State private var autoSpeak = true
     @State private var autoGraded = false
-    @StateObject private var speaker = VocabularySpeaker()
+    @StateObject private var speaker = VocabularySpeaker.shared
 
     init(entries: [GlobalVocabEntry]) {
         self._queue = State(initialValue: entries)

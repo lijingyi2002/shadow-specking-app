@@ -38,6 +38,9 @@ enum SubtitleWordTap {
         if cursor < ns.length {
             result.append(AttributedString(ns.substring(from: cursor)))
         }
+        // 只在单词 run 上设了白色；标点/括号等非单词片段没有颜色会继承浅色模式的黑色，
+        // 在深色视频上看不见。整段统一设置前景色。
+        result.foregroundColor = .white
         return result
     }
 

@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// 首页导航栈里的非节目页路由。
+enum HomeRoute: Hashable {
+    case vocabulary
+    case shows
+}
+
 /// 小影跟读首页：暖色故事屋风格，面向青少年，文件路径不上首页。
 struct HomeView: View {
     @ObservedObject var settings: SettingsStore
@@ -20,7 +26,6 @@ struct HomeView: View {
     @State private var showSearch = false
     @State private var showRawBrowser = false
     @State private var showFavorites = false
-    @State private var showVocabLibrary = false
     @State private var showAllRecent = false
     @State private var autoOpened = false
     @State private var autoShown = false
@@ -38,8 +43,9 @@ struct HomeView: View {
                                 active: .home,
                                 displayName: displayName,
                                 onHome: { withAnimation { proxy.scrollTo("top", anchor: .top) } },
-                                onShows: { withAnimation { proxy.scrollTo("shows", anchor: .top) } },
+                                onShows: { openShowsPage() },
                                 onLocal: { showLocal = true },
+                                onVocab: { navigationPath.append(HomeRoute.vocabulary) },
                                 onSearch: { showSearch = true },
                                 onParent: { showParent = true }
                             )
@@ -63,11 +69,39 @@ struct HomeView: View {
                     settings: settings,
                     launcher: launcher,
                     onHome: { navigationPath = NavigationPath() },
-                    onShows: { navigationPath = NavigationPath() },
+                    onShows: { openShowsPage() },
                     onLocal: { showLocal = true },
+                    onVocab: { navigationPath.append(HomeRoute.vocabulary) },
                     onSearch: { showSearch = true },
                     onParent: { showParent = true }
                 )
+            }
+            .navigationDestination(for: HomeRoute.self) { route in
+                switch route {
+                case .vocabulary:
+                    VocabularyPage(
+                        settings: settings,
+                        launcher: launcher,
+                        onHome: { navigationPath = NavigationPath() },
+                        onShows: { openShowsPage() },
+                        onLocal: { showLocal = true },
+                        onVocab: {},
+                        onSearch: { showSearch = true },
+                        onParent: { showParent = true }
+                    )
+                case .shows:
+                    ShowsPage(
+                        shows: data?.allShows ?? [],
+                        recents: data?.recents ?? [],
+                        onHome: { navigationPath = NavigationPath() },
+                        onShows: {},
+                        onLocal: { showLocal = true },
+                        onVocab: { navigationPath.append(HomeRoute.vocabulary) },
+                        onSearch: { showSearch = true },
+                        onParent: { showParent = true },
+                        onShow: { navigationPath.append($0) }
+                    )
+                }
             }
             .task {
                 if ProcessInfo.processInfo.environment["SMR_AUTOPLAY_ON_RESUME"] == "1",
@@ -76,7 +110,10 @@ struct HomeView: View {
                 }
                 await load()
                 if ProcessInfo.processInfo.environment["SMR_DEBUG_VOCAB"] == "1" {
-                    showVocabLibrary = true
+                    navigationPath.append(HomeRoute.vocabulary)
+                }
+                if ProcessInfo.processInfo.environment["SMR_DEBUG_SHOWS"] == "1" {
+                    navigationPath.append(HomeRoute.shows)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .smrResumedFromBackground)) { _ in
@@ -156,9 +193,6 @@ struct HomeView: View {
                 )
                 .environmentObject(thumbnails)
             }
-            .sheet(isPresented: $showVocabLibrary) {
-                VocabularyLibraryView()
-            }
             .alert("打不开这个视频", isPresented: Binding(
                 get: { launcher.error != nil },
                 set: { if !$0 { launcher.clearError() } }
@@ -172,6 +206,12 @@ struct HomeView: View {
     }
 
     // MARK: - 加载
+
+    /// 顶栏「节目」/「全部节目」：进入节目列表页（先选节目，再在节目页选季/集）。
+    private func openShowsPage() {
+        navigationPath = NavigationPath()
+        navigationPath.append(HomeRoute.shows)
+    }
 
     private func load(silent: Bool = false, force: Bool = false) async {
         let forcedOffline = ProcessInfo.processInfo.environment["SMR_DEBUG_OFFLINE"] == "1"
@@ -327,7 +367,7 @@ struct HomeView: View {
                 }
             }
 
-            SectionHeader(title: "我的节目", actionTitle: "全部节目", action: { showRawBrowser = true })
+            SectionHeader(title: "我的节目", actionTitle: "全部节目", action: { openShowsPage() })
                 .padding(.top, 18)
                 .padding(.bottom, 10)
                 .id("shows")
@@ -643,7 +683,10 @@ struct HomeView: View {
                 let practicedCount = Set(data.recents.filter {
                     $0.record.mediaID.hasPrefix(show.path + "/") || $0.record.mediaID == show.path
                 }.map { $0.record.mediaID }).count
-                NavigationLink(value: show) {
+                Button {
+                    Diagnostics.log("home open show title=\(show.title) path=\(show.path)")
+                    navigationPath.append(show)
+                } label: {
                     showCard(show: show, practicedCount: practicedCount)
                 }
                 .buttonStyle(PressableCardStyle())

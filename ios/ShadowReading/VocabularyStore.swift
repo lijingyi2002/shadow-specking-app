@@ -162,6 +162,19 @@ final class VocabularyStore {
         }
     }
 
+    /// 补全词汇条目的原句中文（词卡翻译完 / 缓存回填）。
+    func updateSentenceCNs(_ updates: [(word: String, videoPath: String, sentenceCN: String)]) {
+        guard !updates.isEmpty else { return }
+        queue.sync {
+            guard let db else { return }
+            exec(db, "BEGIN;", bindings: [])
+            for item in updates {
+                exec(db, "UPDATE words SET sentence_cn=? WHERE word=? AND video_id=?;", bindings: [item.sentenceCN, item.word, item.videoPath])
+            }
+            exec(db, "COMMIT;", bindings: [])
+        }
+    }
+
     func allWords() -> [GlobalVocabEntry] {
         queue.sync {
             guard let db else { return [] }

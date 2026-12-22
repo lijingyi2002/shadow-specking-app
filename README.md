@@ -13,7 +13,8 @@
 
 ### 首页 / 节目页
 - 「小影跟读」暖色故事屋 UI，面向青少年（非低龄卡通）；支持 iPad 横/竖屏；
-- 首页：继续上次、我的节目、收藏句子、最近练习、本周练习/今日目标、连续天数；
+- 首页：继续上次、我的节目（点卡片进入节目页选季/集）、收藏句子、最近练习、本周练习/今日目标、连续天数；
+- 顶栏：首页 / 节目（独立节目列表页 → 选节目 → 节目页选季/集）/ 本地 / 词汇（独立页面）/ 搜索 / 家长；
 - 节目页：封面/简介、继续上次 / 收藏 / 从第 1 集开始、季切换、4 列剧集网格；
 - 真实 NAS 缩略图（`-thumb.jpg`）优先，失败时暖色渐变 fallback；同一集 `.mkv` 与 `.html5.mp4` 合并，优先 MKV；
 - 文件路径不上首页；不可识别的目录走「全部节目 / 家长 → 原始文件浏览」兜底；
@@ -56,11 +57,12 @@
 ### 词汇
 - KMP `VocabularyExtractor`：顺序、去重、停用词、轻量词形归一；
 - SQLite 跨视频词汇库（`Documents/vocabulary.sqlite3`）；播放页当前词表、词卡中文/英文释义、原句、出现次数；
-- 家长 → 词汇工坊；**完整词汇复习**：忘记/模糊/认识/熟练四档评分、间隔到期、忘记本轮重排、每轮最多 20 个（到期旧词优先）、自动朗读/听发音、显示中文含义和字幕语境、完整词卡入口、会话统计与「再来一轮」；
+- 顶栏「词汇」独立页（不再是家长菜单里的弹窗）：今日待复习 / 全部词汇 / 搜索，默认**按出现频率**排序、可切按字母；每条显示出现次数，右侧播放按钮**跳到对应视频该句开头直接播放**（NAS 不可用时只提示、不跳转）；
+- **完整词汇复习**：忘记/模糊/认识/熟练四档评分、间隔到期、忘记本轮重排、每轮最多 20 个（到期旧词优先）、自动朗读/听发音、显示中文含义和字幕语境、完整词卡入口、会话统计与「再来一轮」；
 
 ### 其他
 - 本地视频导入（mp4/mov + 同名 srt）；本地视频/录音/收藏均保存在 App 沙盒；
-- 家长入口：称呼、本地视频、词汇工坊、原始文件浏览、SMB/AI/快捷键、版本信息；
+- 家长入口：称呼、本地视频、原始文件浏览、SMB/AI/快捷键、版本信息；
 - 统一浅色主题：首页、节目页、设置、家长、播放页顶栏/台本；视频画布保持黑色；
 - App 图标：珊瑚橙底 + 小影播放/影子标记（Assets.xcassets/AppIcon；已真机桌面确认，截图 `docs/evidence/home-screen-icon-v095c.png`）。
 
@@ -82,7 +84,7 @@ ios/                    SwiftUI iPad App + XcodeGen 工程
                         NetworkMonitor、SMBClientKeeper
     Playback/           PlaybackSession（引擎无关学习状态机，KMP-ready）
     Views/              PlayerScreen（统一 VLC 播放页）、LegacyAVPlayerScreen（回退）、TranscriptPane、
-                        BrowserView、LocalMediaView、SettingsView、VocabularyLibraryView、...
+                        BrowserView、LocalMediaView、SettingsView、VocabularyPage、...
     RecorderController.swift  跟读录音（按句存储/回放/迁移）
     FavoriteSentenceStore.swift  句子收藏 JSON 存储
     Player/LocalRangeServer.swift  本地 HTTP Range 服务（Source 有上限 + unregister）

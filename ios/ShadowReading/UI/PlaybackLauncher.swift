@@ -121,6 +121,26 @@ final class PlaybackLauncher: ObservableObject {
         }
     }
 
+    /// 词汇条目：打开对应视频并跳到该句开头播放；NAS 连不上时只设置 error，不打开播放器。
+    func open(vocabEntry entry: GlobalVocabEntry, settings: SettingsStore) async {
+        if Self.isLocalPath(entry.videoPath) {
+            openLocal(path: entry.videoPath, title: entry.videoTitle, initialSeek: entry.time)
+        } else {
+            await openSMB(
+                path: entry.videoPath,
+                title: entry.videoTitle,
+                size: 0,
+                settings: settings,
+                initialSeek: entry.time
+            )
+        }
+    }
+
+    /// 本地视频保存在沙盒 Documents/LocalMedia；其余路径都当 NAS(SMB) 处理。
+    static func isLocalPath(_ path: String) -> Bool {
+        path.contains("/Documents/LocalMedia/")
+    }
+
     private func openLocal(path: String, title: String, initialSeek: Double?) {
         let url = URL(fileURLWithPath: path)
         guard FileManager.default.fileExists(atPath: url.path) else {

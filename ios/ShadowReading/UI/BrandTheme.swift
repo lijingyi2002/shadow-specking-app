@@ -75,7 +75,7 @@ struct BrandLockup: View {
 }
 
 enum HomeTab {
-    case home, shows, local
+    case home, shows, local, vocab
 }
 
 /// 顶部导航条，首页和节目页共用。
@@ -85,6 +85,7 @@ struct BrandTopBar: View {
     var onHome: () -> Void
     var onShows: () -> Void
     var onLocal: () -> Void
+    var onVocab: () -> Void
     var onSearch: () -> Void
     var onParent: () -> Void
 
@@ -104,6 +105,7 @@ struct BrandTopBar: View {
                 navButton("首页", tab: .home, action: onHome)
                 navButton("节目", tab: .shows, action: onShows)
                 navButton("本地", tab: .local, action: onLocal)
+                navButton("词汇", tab: .vocab, action: onVocab)
             }
             .padding(.leading, 16)
 

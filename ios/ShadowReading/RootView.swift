@@ -22,6 +22,10 @@ struct RootView: View {
             }
         }
         .preferredColorScheme(.light)
+        .task {
+            // 预热系统 TTS：避免第一次点词卡喇叭时等语音引擎加载。
+            VocabularySpeaker.shared.prewarm()
+        }
         .onChange(of: scenePhase) { _, phase in
             Diagnostics.log("scene phase=\(phase) memoryMB=\(String(format: "%.1f", Self.memoryMB()))")
             if phase == .background {
