@@ -183,6 +183,7 @@ xcrun devicectl device process launch --device <UDID> \
 ## 已知问题 / 待验证
 
 - **I-001**：AVPlayer 回退路径的旧问题不影响本分支默认 VLC 播放路径；AVPlayer 后续不再使用，该项随 Phase 4 删除 `LegacyAVPlayerScreen` 一并关闭；
+- **I-015**：片尾最后一句反复「下一句」时 VLC 原生时间回跳，触发自动暂停/高亮跳句（既有边界问题，`docs/ISSUES.md` I-015，暂不修）；
 - SMB 并发：`SMBClient` 的所有 AMSMB2 调用经 `SMBSerialGate` 串行（缩略图、目录浏览、Range 读取共用一个 client）；代价是这些调用不再并行——若首页缩略图变慢，可给 `ThumbnailStore` 单独一个 client；
 - 网络：VPN/虚拟局域网（utun/ipsec/ppp 等）已识别为可用；纯蜂窝无隧道仍走离线页；离线页「再试一次」可强制尝试 SMB（v0.9.6）；
 - **I-008**：无 WLAN 后台看门狗崩溃已按崩溃栈修复（v0.9.4+），待用户真机“拿出 WLAN → 最小化 → 再打开”验证；

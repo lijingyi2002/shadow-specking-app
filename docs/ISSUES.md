@@ -80,6 +80,19 @@
   - 本地连续播放 24s 未出现慢块/缓冲/中断日志（尚不能复现中段无声）。
 - 待用户复测：若仍有中段无声，请确认视频是否同时停住、是否发生在通知/系统音之后、本地视频是否也有、`SMR_PLAYBACK_ENGINE=avplayer` 回退是否正常；用新日志定位。
 
+## I-015：片尾最后一句反复 next 时时间回跳触发自动暂停/高亮跳句（既有边界问题，待排期）
+
+- 发现：2026-12-22 回归（build 57，`dev/vlc4-session` `c72b2d4`），不是本次改动引入；`04:40` 的旧构建也出现过同类 MISMATCH。
+- 现象：从历史续播位置接近片尾时跑导航压力（`SMR_NAV_STRESS_MODE=mixed`），`next` 被 clamp 到最后一句（如 Bluey S01E01 line 153 / 408.93s）后，继续 `next` 会出现 1 个 MISMATCH：
+  - `navigation-stress.log`：`MISMATCH i=2 target=153 finalIndex=145 finalTime=372.077`；另一次 `MISMATCH i=5 target=153 finalIndex=146 finalTime=374.780`；隐藏台本对照仍复现（`finalIndex=131 finalTime=327.560`）。
+  - `diagnostics.log` 同一秒内 `autopause line=152 end=406.20` 刷屏 4 次、`autopause line=151 end=401.20` 5 次，随后 `VLC state=3 playing=false time=410.244`。
+- 对照：从视频中段起跑标准 `mixed ×8`（Bluey S01E02，`lines=210`）**0 MISMATCH**；`autopause ×3` **3/3 ok**；收藏跳转回句首正常。只在「最后一句 + 反复 next」这个片尾边界触发。
+- 初步定位：
+  1. 连续 seek 到片尾附近（408.9s，视频总长 421.98s）后，VLC 原生时钟会回跳（410 → 406 → 401 区间，`player.time` 甚至读到 359/327），并且 `state=3`（暂停）；
+  2. `PlaybackSession.tick` 的 branch 4 在 `awaitingReplay == true` 且 `isPlaying == true`（pause 异步生效中）时，只要 `index != currentIndex` 就会把 `awaitingReplay` 清回 false 并改 `currentIndex`，于是时间回跳 → 重新触发 `autoPauseActions` → 反复暂停/回跳；
+  3. 压力脚本的 `rawTime()` 读的是 VLCKit `player.time`（暂停/状态切换时可能滞后或回跳），与 App 内部使用的原生时钟不一致，放大了误判。
+- 暂不修（用户 2026-12-22 决定先记录，后面统一看）。待修方向：`awaitingReplay` 期间（含 pause 生效前）不因时间回跳重置状态 / 锁定当前句；片尾时间回跳时按 `min(time, lastLine.end)` 截断或忽略回跳；压力脚本改用原生时钟。
+
 ## I-012：VLC 接入 PlaybackSession 后暂停态高亮滚动（dev/vlc-only 已修）
 
 - 现象：自动暂停压力测试失败（2/3）：暂停后下一帧 `isPlaying=false`，Session 仍按 60ms 边界容差计算索引，把高亮从目标句滚到下一句并清掉 `awaitingReplay`。
