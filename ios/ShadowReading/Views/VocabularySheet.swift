@@ -85,6 +85,7 @@ struct WordMeaningSheet: View {
     @State private var senses: [DictionarySense] = []
     @State private var dictionaryLoading = false
     @State private var config: TranslationSession.Configuration?
+    @StateObject private var speaker = VocabularySpeaker()
 
     init(entry: VocabEntry, videoPath: String) {
         self.word = entry.word
@@ -108,8 +109,12 @@ struct WordMeaningSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text(word)
-                        .font(.system(size: 34, weight: .bold, design: .serif))
+                    HStack(spacing: 10) {
+                        Text(word)
+                            .font(.system(size: 34, weight: .bold, design: .serif))
+                        accentButton(.us)
+                        accentButton(.uk)
+                    }
                     HStack(spacing: 12) {
                         if let count {
                             Label("出现 \(count) 次", systemImage: "repeat")
@@ -207,6 +212,7 @@ struct WordMeaningSheet: View {
             }
             .task {
                 Diagnostics.log("word lookup sheet word=\(word)")
+                Diagnostics.log("word voices \(VocabularySpeaker.describeVoices())")
                 startTranslation()
                 dictionaryLoading = true
                 senses = await DictionaryService.lookup(word)
@@ -214,6 +220,23 @@ struct WordMeaningSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func accentButton(_ accent: SpeechAccent) -> some View {
+        Button {
+            speaker.speak(word, accent: accent)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "speaker.wave.2.fill")
+                Text(accent.title).font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(.orange)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Color.orange.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(accent.title)朗读")
     }
 
     private func startTranslation() {

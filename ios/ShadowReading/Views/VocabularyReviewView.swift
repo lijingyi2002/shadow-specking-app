@@ -2,15 +2,55 @@ import SwiftUI
 import AVFoundation
 import Translation
 
+/// 朗读口音：美音 / 英音（系统 TTS，AVSpeechSynthesisVoice）。
+enum SpeechAccent: String, CaseIterable, Identifiable {
+    case us = "en-US"
+    case uk = "en-GB"
+
+    var id: String { rawValue }
+    var title: String { self == .us ? "美音" : "英音" }
+}
+
 @MainActor
 final class VocabularySpeaker: ObservableObject {
     private let synthesizer = AVSpeechSynthesizer()
 
-    func speak(_ text: String) {
+    /// 两种口音统一用同一种性别，避免美音女声 + 英音男声听起来像两个人。
+    static let preferredGender: AVSpeechSynthesisVoiceGender = .female
+
+    static func voice(for accent: SpeechAccent) -> AVSpeechSynthesisVoice? {
+        let sameLanguage = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == accent.rawValue }
+        let sameGender = sameLanguage.filter { $0.gender == preferredGender }
+        if let matched = bestQuality(sameGender) { return matched }
+        if let fallback = bestQuality(sameLanguage) { return fallback }
+        return AVSpeechSynthesisVoice(language: accent.rawValue)
+    }
+
+    private static func bestQuality(_ voices: [AVSpeechSynthesisVoice]) -> AVSpeechSynthesisVoice? {
+        voices.max { $0.quality.rawValue < $1.quality.rawValue }
+    }
+
+    /// 诊断用：当前两种口音实际选中的音色。
+    static func describeVoices() -> String {
+        SpeechAccent.allCases.map { accent in
+            let voice = voice(for: accent)
+            let gender: String
+            switch voice?.gender {
+            case .female: gender = "f"
+            case .male: gender = "m"
+            default: gender = "?"
+            }
+            return "\(accent.rawValue)=\(voice?.name ?? "-")(\(gender))"
+        }.joined(separator: " ")
+    }
+
+    func speak(_ text: String, accent: SpeechAccent = .us) {
         synthesizer.stopSpeaking(at: .immediate)
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+        let voice = Self.voice(for: accent)
+        utterance.voice = voice
         utterance.rate = 0.45
+        Diagnostics.log("speak word=\(text) accent=\(accent.rawValue) voice=\(voice?.name ?? "-")")
         synthesizer.speak(utterance)
     }
 

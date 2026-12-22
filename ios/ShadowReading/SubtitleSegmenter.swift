@@ -29,7 +29,21 @@ enum SubtitleSegmenter {
             }
         }
         result.append(current)
-        return result
+        return renumber(result)
+    }
+
+    /// 合并后句子数变少，原始 cue id 会不连续（最大 id 可能大于 count-1），
+    /// 导致「第 N 句 / 共 M 句」显示错位；这里按合并后的顺序重新编号 0..<count。
+    private static func renumber(_ lines: [SubtitleLine]) -> [SubtitleLine] {
+        lines.enumerated().map { index, line in
+            SubtitleLine(
+                id: index,
+                start: line.start,
+                end: line.end,
+                en: line.en,
+                cn: line.cn
+            )
+        }
     }
 
     private static func shouldMerge(current: SubtitleLine, next: SubtitleLine) -> Bool {

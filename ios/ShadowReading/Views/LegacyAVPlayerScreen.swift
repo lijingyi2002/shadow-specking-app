@@ -19,7 +19,7 @@ final class LegacyAVPlayerViewModel: ObservableObject {
     @Published var currentTime: Double = 0
     @Published var mode: PlaybackMode = .autoPause
     @Published var showEnglish = true
-    @Published var showChinese = true
+    @Published var showChinese = false
     @Published var subtitlesHidden = false
     @Published var awaitingReplay = false
     @Published var error: String?

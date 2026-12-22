@@ -25,12 +25,12 @@
 - 锁屏/后台恢复：回前台自动重建 `LocalRangeServer` 监听，并新建 SMB 连接；VLCKit 4 构建包含 display layer flush 修复（vlc!11022）；
 - 架构、风险与阶段进度见 [`docs/PLAYBACK-ARCHITECTURE.md`](docs/PLAYBACK-ARCHITECTURE.md)；
 - 播放器内通过 App 本地 HTTP Range 服务读取 SMB（2MB 分块 + Range 缓存）；
-- 逐句台本（共用 `TranscriptPane`）：点句跳转、上下句、当前句高亮、中英显示切换、一键关字幕；
+- 逐句台本（共用 `TranscriptPane`）：点句跳转、上下句、当前句高亮、中英显示切换（默认只显示英文，中文按需打开）、一键关字幕；
 - 自动暂停：句尾暂停 + 空格/点击重播；支持自动暂停 / 连续播放 / 单句循环；
 - 倍速（0.5×~2×）、字幕偏移 ±0.2s、硬字幕挡条（拖动/缩放/透明度/持久化）、断点续播、播放历史；
 - 键盘快捷键可配置，默认对齐 DashPlayer：空格/↑/w 播放暂停、←/a 上一句、→/d 下一句、↓/s 重播、u 自动暂停、e 英文、c 中文、b 中英、p 倍速、z/x 字幕偏移；
 - Apple 本地翻译（默认；`c` 开中文且缺翻译时自动触发）+ 可选 OpenAI 兼容 AI 翻译；
-- **字幕点词翻译**：大字幕英文按单词可点，点中后弹出词语释义卡：中文含义置顶、当前字幕语境、英文释义/词性；复用 Apple 本地翻译缓存；
+- **字幕点词翻译**：大字幕英文按单词可点，点中后弹出词语释义卡：中文含义置顶、当前字幕语境、英文释义/词性；词卡标题旁有美音/英音两个朗读按钮（系统 TTS，两套音色统一女声）；复用 Apple 本地翻译缓存；
 - **AI 整句学习**：播放页「AI 精读」，针对当前句生成整句翻译、一句话理解、语法/句型、重点词组、关键词汇、使用场景，并支持围绕当前句自由提问；复用现有 AI Base URL/模型/Key；
 - 双语字幕缓存、MKV 内嵌 SRT 提取（首次写回源目录 `.embedded.srt` 或本地缓存）；
 - 自动暂停使用 VLC 10Hz 轮询 + 边界迟滞/grace 锁定，并有导航压力测试脚本（见下）。
@@ -92,6 +92,7 @@ tests/                  本机自动测试用例（归档，见下）
     PlaybackSessionTests.swift   学习状态机纯逻辑
     SMBSerialGateTests.swift     串行闸门互斥/抛错释放/等待者唤醒
     LocalRangeServerTests.swift  Range 语义 + Source 淘汰/注销（本机起真实监听）
+    SubtitleSegmenterTests.swift 碎片合并规则 + 合并后 id 连续编号
     Support/                     新增套件共用的断言工具与测试替身
 vendor/AMSMB2           SMB2 依赖（已提交）
 vendor/VLCKit.framework       VLCKit 4.0 2026-12-17，不提交；bootstrap-vlckit4.sh 下载
@@ -104,10 +105,11 @@ docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/
 ## 自动测试（本机，不依赖 NAS / 设备）
 
 ```bash
-./scripts/test-all.sh               # 一次跑完下面三套
+./scripts/test-all.sh               # 一次跑完下面四套
 ./scripts/test-playback-session.sh  # PlaybackSession 纯逻辑（93 项）
 ./scripts/test-smb-gate.sh          # SMBSerialGate 互斥与唤醒（14 项）
 ./scripts/test-range-server.sh      # LocalRangeServer Range/Source 生命周期（45 项）
+./scripts/test-subtitle-segmenter.sh # SubtitleSegmenter 合并与编号（16 项）
 ```
 
 用例归档在 `tests/`：`PlaybackSessionTests`（状态机）、`SMBSerialGateTests`（闸门）、

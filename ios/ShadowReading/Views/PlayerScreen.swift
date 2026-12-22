@@ -24,7 +24,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     @Published var translationMessage: String?
     @Published var translationError: String?
     @Published var showEnglish = true
-    @Published var showChinese = true
+    @Published var showChinese = false
     @Published var subtitlesHidden = false
     @Published var subtitleOffset: Double = 0 {
         didSet { session.setSubtitleOffset(subtitleOffset) }

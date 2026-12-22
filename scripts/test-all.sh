@@ -15,4 +15,8 @@ echo "== LocalRangeServer Range/Source 生命周期 =="
 "$ROOT/scripts/test-range-server.sh"
 
 echo
+echo "== SubtitleSegmenter 合并与编号 =="
+"$ROOT/scripts/test-subtitle-segmenter.sh"
+
+echo
 echo "全部本机测试通过"
