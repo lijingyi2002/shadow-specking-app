@@ -33,6 +33,90 @@ struct FavoriteSentence: Codable, Identifiable, Hashable {
     }
 }
 
+/// 分段规则升级后，旧收藏可能需要展开成多条新台本行。
+/// 这里保持纯函数逻辑，方便用合成数据独立测试；不读写文件和 UI。
+enum FavoriteSentenceMigration {
+    static let overlapTolerance = 0.05
+
+    static func expandedFavorites(
+        from items: [FavoriteSentence],
+        videoPath: String,
+        lines: [SubtitleLine],
+        subtitleOffset: Double
+    ) -> [FavoriteSentence] {
+        guard !lines.isEmpty else { return items }
+        guard items.contains(where: { $0.videoPath == videoPath }) else { return items }
+
+        var existingByID: [String: FavoriteSentence] = [:]
+        for item in items where existingByID[item.id] == nil {
+            existingByID[item.id] = item
+        }
+
+        var emittedIDs = Set<String>()
+        var result: [FavoriteSentence] = []
+        result.reserveCapacity(items.count)
+
+        for item in items {
+            guard item.videoPath == videoPath else {
+                result.append(item)
+                continue
+            }
+
+            // 如果收藏已经精确对应某条新台本，只保留这一行，避免相邻字幕轻微重叠时
+            // 在重复 reconcile 中继续向旁边扩展。
+            let exactMatch = lines.enumerated().first { _, line in
+                let lineStart = line.start + subtitleOffset
+                let lineEnd = line.end + subtitleOffset
+                return abs(lineStart - item.start) <= overlapTolerance
+                    && abs(lineEnd - item.end) <= overlapTolerance
+            }
+            let matches: [(offset: Int, element: SubtitleLine)]
+            if let exactMatch {
+                matches = [exactMatch]
+            } else {
+                matches = lines.enumerated().filter { _, line in
+                    let lineStart = line.start + subtitleOffset
+                    let lineEnd = line.end + subtitleOffset
+                    let overlap = min(item.end, lineEnd) - max(item.start, lineStart)
+                    return overlap > overlapTolerance || abs(lineStart - item.start) <= overlapTolerance
+                }
+            }
+
+            if matches.isEmpty {
+                if emittedIDs.insert(item.id).inserted {
+                    result.append(item)
+                }
+                continue
+            }
+
+            for (index, line) in matches {
+                let lineStart = line.start + subtitleOffset
+                let lineEnd = line.end + subtitleOffset
+                let id = FavoriteSentence.key(videoPath: videoPath, start: lineStart)
+                guard emittedIDs.insert(id).inserted else { continue }
+
+                let template = existingByID[id] ?? item
+                result.append(FavoriteSentence(
+                    id: id,
+                    videoPath: videoPath,
+                    mediaTitle: template.mediaTitle,
+                    showTitle: template.showTitle,
+                    code: template.code,
+                    lineIndex: index,
+                    start: lineStart,
+                    end: lineEnd,
+                    en: line.en,
+                    cn: line.cn,
+                    isLocal: template.isLocal,
+                    createdAt: template.createdAt
+                ))
+            }
+        }
+
+        return result
+    }
+}
+
 /// 句子收藏（App 沙盒 `Documents/favorites.json`），全局共享。
 @MainActor
 final class FavoriteSentenceStore: ObservableObject {
@@ -51,6 +135,23 @@ final class FavoriteSentenceStore: ObservableObject {
     func isFavorite(videoPath: String, start: Double) -> Bool {
         let id = FavoriteSentence.key(videoPath: videoPath, start: start)
         return items.contains { $0.id == id }
+    }
+
+    /// 视频台本加载后调用：把因分段规则变化而拆成多行的旧收藏展开。
+    /// 对同一视频重复调用是幂等的；不匹配的旧收藏保留，避免数据丢失。
+    func reconcile(videoPath: String, lines: [SubtitleLine], subtitleOffset: Double) {
+        let oldCount = items.filter { $0.videoPath == videoPath }.count
+        let updated = FavoriteSentenceMigration.expandedFavorites(
+            from: items,
+            videoPath: videoPath,
+            lines: lines,
+            subtitleOffset: subtitleOffset
+        )
+        guard updated != items else { return }
+        items = updated
+        save()
+        let newCount = items.filter { $0.videoPath == videoPath }.count
+        Diagnostics.log("favorite reconcile video=\(videoPath) old=\(oldCount) expanded=\(newCount)")
     }
 
     func toggle(_ favorite: FavoriteSentence) {

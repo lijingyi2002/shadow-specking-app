@@ -623,6 +623,11 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     private func applyExtractedLines(_ extracted: [SubtitleLine]) {
         lines = SubtitleSegmenter.merge(extracted)
+        FavoriteSentenceStore.shared.reconcile(
+            videoPath: item.videoPath,
+            lines: lines,
+            subtitleOffset: subtitleOffset
+        )
         session.load(lines: lines)
         applyCachedTranslations()
         refreshVocabulary()

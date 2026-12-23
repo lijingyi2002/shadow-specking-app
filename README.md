@@ -27,6 +27,7 @@
 - 架构、风险与阶段进度见 [`docs/PLAYBACK-ARCHITECTURE.md`](docs/PLAYBACK-ARCHITECTURE.md)；
 - 播放器内通过 App 本地 HTTP Range 服务读取 SMB（2MB 分块 + Range 缓存）；
 - 逐句台本（共用 `TranscriptPane`）：点句跳转、上下句、当前句高亮、中英显示切换（默认只显示英文，中文按需打开）、一键关字幕；
+- 台本合并（跟读分段）：只合并不拆分原始字幕；相邻片段无句末标点、非音乐/音效、间隔 `<0.9s` 且合并后 ≤12 个英文单词才合并，单条原始长句原样保留；
 - 自动暂停：句尾暂停 + 空格/点击重播；支持自动暂停 / 连续播放 / 单句循环；
 - 倍速（0.5×~2×）、字幕偏移 ±0.2s、硬字幕挡条（拖动/缩放/透明度/持久化）、断点续播、播放历史；
 - 键盘快捷键可配置，默认对齐 DashPlayer：空格/↑/w 播放暂停、←/a 上一句、→/d 下一句、↓/s 重播、u 自动暂停、e 英文、c 中文、b 中英、p 倍速、z/x 字幕偏移；
@@ -43,6 +44,7 @@
 - 点收藏句子 → 打开对应视频并**跳到该句开头播放**；
 - 收藏跳转首次播完目标句后，自动暂停并**回到该句句首**（而不是停在句尾），连续两句收藏会分别停在各自句首（MP4 / MKV 均支持）；
 - 收藏保存在 `Documents/favorites.json`；
+- 台本分段规则升级后，旧收藏会在对应视频再次打开时按时间范围展开到多条新台本行，全部保留为收藏，之后可在收藏页手工整理；
 - 原「收藏文件夹」仍在「家长 → 原始文件浏览」里。
 
 ### 录音跟读
@@ -53,6 +55,7 @@
 - 顶部按钮「回放本句」（当前高亮句）或「回放上次」；台本每行也可单独回放；
 - 外接键盘按住 `Q` 录音、松开停止（尚未用实体键盘验收）；
 - 录音目标句以当前高亮句为准，拖动/点句/下一句/自动暂停都会同步。
+- 台本分段规则升级后的首次启动会一次性清空旧录音目录（行号已变化），之后按新分段重新录音；
 
 ### 词汇
 - KMP `VocabularyExtractor`：顺序、去重、停用词、轻量词形归一；
@@ -107,11 +110,12 @@ docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/
 ## 自动测试（本机，不依赖 NAS / 设备）
 
 ```bash
-./scripts/test-all.sh               # 一次跑完下面四套
+./scripts/test-all.sh               # 一次跑完下面五套
 ./scripts/test-playback-session.sh  # PlaybackSession 纯逻辑（93 项）
 ./scripts/test-smb-gate.sh          # SMBSerialGate 互斥与唤醒（14 项）
 ./scripts/test-range-server.sh      # LocalRangeServer Range/Source 生命周期（45 项）
-./scripts/test-subtitle-segmenter.sh # SubtitleSegmenter 合并与编号（16 项）
+./scripts/test-subtitle-segmenter.sh # SubtitleSegmenter 合并、计词与迁移（48 项）
+./scripts/test-favorite-migration.sh # 旧收藏按新台本行展开（22 项）
 ```
 
 用例归档在 `tests/`：`PlaybackSessionTests`（状态机）、`SMBSerialGateTests`（闸门）、
