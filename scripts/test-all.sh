@@ -7,6 +7,10 @@ echo "== PlaybackSession 纯逻辑 =="
 "$ROOT/scripts/test-playback-session.sh"
 
 echo
+echo "== PlaybackInteractionPolicy 后台恢复与字幕开关 =="
+"$ROOT/scripts/test-playback-interaction-policy.sh"
+
+echo
 echo "== SMBSerialGate 串行闸门 =="
 "$ROOT/scripts/test-smb-gate.sh"
 

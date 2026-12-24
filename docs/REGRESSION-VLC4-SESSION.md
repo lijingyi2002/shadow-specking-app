@@ -34,7 +34,8 @@ VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力�
 | 自动暂停句尾过冲 | 自然 SMB line0 / 最短句压力 | 自然 `end=5.20` → 暂停 5.189/5.317；压力过冲约 **0.13–0.16s**（修复前 0.5–2s）；本地文件精确 |
 | 锁屏后打开剧集 | 前台→锁屏一段时间→解锁→Love Monster 剧集 | build 43 可复现退出；build 44 用户复测通过 |
 | 后台恢复起播 | 后台 20 秒；后台 3 分钟，回前台自动打开 Bluey | build 48 状态 1→2、正常自动暂停，截图画面正常 |
-| 锁屏监听失效恢复 | 后台主动停止 Range listener 模拟锁屏后端口失效，回前台自动打开新视频 | build 50 `range server reset for foreground` → `range listener state=ready` → `VLC state=1→2`，Range 请求正常 |
+| 空闲锁屏后新开视频 | 后台主动停止 Range listener 模拟锁屏后端口失效，回前台自动打开新视频 | build 50 `range server reset for foreground` → `range listener state=ready` → `VLC state=1→2`，Range 请求正常 |
+| 播放中后台恢复 | 播放器保持全屏时切后台/回前台，然后跳句或重播 | 本轮修复：保留活跃 Range server；用户初步验证 OK（I-019） |
 
 ## 回归中发现并修复
 
@@ -66,9 +67,9 @@ VLCKit 4 + Session 架构整合后，核心回归通过：MKV/MP4 跳句压力�
 
 - 现象：build 44/45/48 锁屏解锁后，剧集/字幕/SMB 元数据都可读，但新播放器停在 `VLC state=4`，黑屏无画面。
 - 直接证据（build 48 VLC 错误日志）：`HTTP connection failure`、`connection error: Connection refused`、`cannot connect to localhost:49922`、`Your media can't be opened`。VLC 请求的 localhost 端口对应的 `LocalRangeServer` 监听在锁屏后已失效；`start()` 因 `started=true, port!=0` 一直返回旧端口，新视频 URL 指向死端口。
-- 修复：`LocalRangeServer.stop()` 清空 `started/port/sources`；`PlaybackLauncher.resetRangeServer()` 回前台时 stop 并置 nil；HomeView 收到 `.smrResumedFromBackground` 先重建 Range 服务再打开视频。SMB 仍按 build 45 在后台只标记失效、回前台新建 client。
+- 修复：`LocalRangeServer.stop()` 清空 `started/port/sources`；空闲回前台时由 `PlaybackLauncher.resetRangeServerForForeground()` stop 并置 nil，再打开新视频。活跃播放器回前台时不得重置，否则会切断 VLC 正在使用的 localhost MRL（见 I-019）。SMB 仍按 build 45 在后台只标记失效、回前台新建/重连 client。
 - 顺带：vendor VLCKit 4 更新到 2026-12-17 构建（包含 vlc!11022 display layer flush 修复，issue #761）并保留，但它不是本次黑屏的直接原因。
-- 自测：用 `SMR_DEBUG_STOP_RANGE_ON_BACKGROUND` 模拟锁屏后监听失效 + 自动打开视频；回前台日志 `range server reset for foreground` → `range listener state=ready` → `VLC state=1→2` → Range 请求正常 → 自动暂停。`devicectl` 不能触发物理锁屏键，锁屏本体仍需用户最后确认。
+- 自测：用 `SMR_DEBUG_STOP_RANGE_ON_BACKGROUND` 模拟**空闲状态**锁屏后监听失效 + 回前台自动打开新视频；日志 `range server reset for foreground` → `range listener state=ready` → `VLC state=1→2` → Range 请求正常 → 自动暂停。`devicectl` 不能触发物理锁屏键，播放中后台恢复仍需真机按 I-019 复测。
 - 备注：暂停中的旧播放器后台回来自动重播仍会遇到 VLC input seek EOF（旧 input 的另一条路径）；本次修复覆盖“解锁后新开视频”。
 
 ## 仍需手动确认

@@ -1,5 +1,25 @@
 # Issue 记录
 
+## I-019：播放中回前台被误重置 Range 服务，重播/跳句后 localhost 拒绝连接黑屏（已修复，用户初步验证 OK）
+
+- 报告：用户 2026-12-24 约 21:00 使用更新前一版，在播放中跳转时突然黑屏、视频不能播放；退出首页再进入同一集即恢复。
+- 日志证据（`diagnostics.log`，UTC）：
+  - `13:02:07Z` 回到前台时记录 `range server reset for foreground`、`range listener state=cancelled`；当时全屏 `PlayerScreen`/VLC 仍然存活；
+  - 之后两分钟没有新的 `range listener state=ready`；
+  - `13:04:56Z` 重播第 36 句时，VLC 报 `cannot seek`、`Failed to read ... sample`；随后连续出现 `HTTP connection failure`、`connection error: Connection refused`、`cannot connect to localhost:50122`、`Your media can't be opened`、`VLC state=4`；
+  - 退出首页重进后，`13:05:19Z` 新建 Range listener 恢复 `ready`，立即重新起播。
+- 根因：`HomeView` 收到 `.smrResumedFromBackground` 后无条件调用 `PlaybackLauncher.resetRangeServer()`；`resetRangeServer()` 会 `stop()` 并取消仍被 VLC 使用的 `LocalRangeServer`、清空已注册 Source。日志显示播放器当时已暂停在 line 36，但 VLC 实例保持存活且暂时不需要新的 Range 请求；直到 `13:04:56Z` 重播/随后跳句要再次走 localhost Range 时，才发现端口已不可用。
+- 责任判断：不是 VLC 解码器先卡死，而是 **App 的 Range 服务生命周期 bug**；`VLC state=4` 和 MRL 打不开是 App 主动取消监听后的下游结果。日志中的 `reading while paused (buggy demux?)` 是 VLC 暂停态噪声，与本次黑屏无直接因果。
+- 修复：
+  - 新增 `PlaybackRangeResumePolicy`：只有无活跃播放器时回前台才重建 Range 服务；播放器活跃时保留同一端口和 Source；
+  - `PlaybackLauncher.hasActivePlayback` 同时检查 `selected` 与 `registeredURL`，覆盖播放器打开/切集窗口；
+  - `HomeView` 回前台改调 `resetRangeServerForForeground()`，活跃时记录 `range server retained for active player port=... sources=...`；
+  - 空闲回前台仍按原逻辑重建监听；`SMR_DEBUG_STOP_RANGE_ON_BACKGROUND` 显式调试入口保留；
+  - 后台仍把 SMB client 标记 stale，Range 读取进入 `SMBClient.read` 后自动重连。
+- 字幕开关同步调整：关闭英文时若中文开启，会一并关闭中文；重新打开英文不改变中文状态；中文开关始终只控制中文，不影响英文。VLC 与 Legacy 播放器共用 `SubtitleVisibilityPolicy`。
+- 测试：新增 `PlaybackInteractionPolicy` 22 项，覆盖活跃/空闲 Range 恢复策略、英文关闭联动中文、中文独立开关及 `toggleBoth` 回归；全量测试 420 项通过。
+- 真机复测：用户已按“播放中切后台再回前台并继续跳转/重播”和新的字幕开关规则做初步验证，确认 OK。若后续再次出现，优先拉取 `diagnostics.log` 检查是否缺少 `range server retained for active player`，或是否出现 `listener state=cancelled` / `Connection refused`。
+
 ## I-018：词卡释义依赖在线服务，缺少本地词频、词形与例句（已实现，待真机验收）
 
 - 背景：用户原以为词卡已经是离线词典；实际旧版只查询 `dictionaryapi.dev`，断网时英文释义为空，且没有本地词频、考试标签、词形反查和多例句。

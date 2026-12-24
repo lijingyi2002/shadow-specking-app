@@ -320,23 +320,29 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     func toggleEnglish() {
-        showEnglish.toggle()
+        let next = SubtitleVisibilityPolicy.togglingEnglish(
+            SubtitleVisibilityState(english: showEnglish, chinese: showChinese)
+        )
+        showEnglish = next.english
+        showChinese = next.chinese
         subtitlesHidden = false
     }
 
     func toggleChinese() {
-        showChinese.toggle()
+        let next = SubtitleVisibilityPolicy.togglingChinese(
+            SubtitleVisibilityState(english: showEnglish, chinese: showChinese)
+        )
+        showEnglish = next.english
+        showChinese = next.chinese
         subtitlesHidden = false
     }
 
     func toggleBoth() {
-        if showEnglish || showChinese {
-            showEnglish = false
-            showChinese = false
-        } else {
-            showEnglish = true
-            showChinese = true
-        }
+        let next = SubtitleVisibilityPolicy.togglingBoth(
+            SubtitleVisibilityState(english: showEnglish, chinese: showChinese)
+        )
+        showEnglish = next.english
+        showChinese = next.chinese
         subtitlesHidden = false
     }
 

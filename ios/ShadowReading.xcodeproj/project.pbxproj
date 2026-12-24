@@ -50,6 +50,7 @@
 		AE8DCDED941512BE4285816C /* LocalMediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4BCA76FD10CDF862536B1E /* LocalMediaView.swift */; };
 		B44F107AF245B298EA204487 /* SMBClientKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B74113477B39D8E901D0795C /* SMBClientKeeper.swift */; };
 		B57BE12EE01C2A54E758D77E /* TranscriptPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 769DA9E13D16227BA9786D67 /* TranscriptPane.swift */; };
+		BA977FAF2C76C4A161678D2F /* PlaybackInteractionPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00904CBCEBACEFA59C1438BE /* PlaybackInteractionPolicy.swift */; };
 		BBB1C1AEC5B96551EC4CA42A /* HardsubMaskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652C3260C5AF5EB449079CC /* HardsubMaskView.swift */; };
 		BD5D0D2C2C4D868354D10ADF /* VocabularySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE9D223A216D45C5DE6B8F20 /* VocabularySheet.swift */; };
 		C3D3571EFB848CD02F0D035E /* MKVSubtitleExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */; };
@@ -86,6 +87,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		00904CBCEBACEFA59C1438BE /* PlaybackInteractionPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackInteractionPolicy.swift; sourceTree = "<group>"; };
 		03C7955B7F2AEA4BDAE5292B /* AMSMB2 */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AMSMB2; path = ../vendor/AMSMB2; sourceTree = SOURCE_ROOT; };
 		081D4611755BF929AEFD4221 /* AISentenceLearningSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISentenceLearningSheet.swift; sourceTree = "<group>"; };
 		0F90D1953C98C98E298BA757 /* NASLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NASLibrary.swift; sourceTree = "<group>"; };
@@ -286,6 +288,7 @@
 			isa = PBXGroup;
 			children = (
 				347303941FA1EA96BAD43491 /* LocalRangeServer.swift */,
+				00904CBCEBACEFA59C1438BE /* PlaybackInteractionPolicy.swift */,
 				8D2C8098CE7DDEB6BA86D333 /* SRTParser.swift */,
 			);
 			path = Player;
@@ -420,6 +423,7 @@
 				E2C704035731AC613CAF1AF4 /* OpenAITranslator.swift in Sources */,
 				D26247A7CD5AAFBCBC34A7B0 /* ParentView.swift in Sources */,
 				278B5BAD3670BA85A3A7FD7B /* PlaybackHistoryStore.swift in Sources */,
+				BA977FAF2C76C4A161678D2F /* PlaybackInteractionPolicy.swift in Sources */,
 				FA248BE0870102B210B198A5 /* PlaybackLauncher.swift in Sources */,
 				8D4567F2F9ECAF099C15355D /* PlaybackSession.swift in Sources */,
 				04F2E3BB0BB32D77C5C2992B /* PlayerLayerView.swift in Sources */,

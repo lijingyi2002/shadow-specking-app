@@ -25,10 +25,11 @@
 
 ### 播放与学习
 - 默认统一播放页 `PlayerScreen`（**VLCKit 4.0 2026-12-17 构建** / libvlc 4.0.0-dev）：MP4/MOV/MKV/WebM/HEVC/Opus 一套引擎与 `PlaybackSession`；**AVPlayer 后续不再使用，播放统一走 VLC**——`SMR_PLAYBACK_ENGINE=avplayer` 只作为历史回退开关保留代码，不再维护，Phase 4 会连同 `LegacyAVPlayerScreen` 一起删除；
-- 锁屏/后台恢复：回前台自动重建 `LocalRangeServer` 监听，并新建 SMB 连接；VLCKit 4 构建包含 display layer flush 修复（vlc!11022）；
+- 锁屏/后台恢复：回前台时若播放器仍活跃，保留现有 `LocalRangeServer` 端口与 Source，避免 VLC 的本地 MRL 失效；空闲状态才重建监听。SMB 连接在后台标记 stale，下次 Range 读取自动重连；VLCKit 4 构建包含 display layer flush 修复（vlc!11022）；
 - 架构、风险与阶段进度见 [`docs/PLAYBACK-ARCHITECTURE.md`](docs/PLAYBACK-ARCHITECTURE.md)；
 - 播放器内通过 App 本地 HTTP Range 服务读取 SMB（2MB 分块 + Range 缓存）；
 - 逐句台本（共用 `TranscriptPane`）：点句跳转、上下句、当前句高亮、中英显示切换（默认只显示英文，中文按需打开）、一键关字幕；
+- 字幕显示开关：关闭英文时若中文开启会一并关闭；中文开关只控制中文，不影响英文；
 - 台本合并（跟读分段）：只合并不拆分原始字幕；相邻片段无句末标点、非音乐/音效、间隔 `<0.9s` 且合并后 ≤12 个英文单词才合并，单条原始长句原样保留；
 - 自动暂停：句尾暂停 + 空格/点击重播；支持自动暂停 / 连续播放 / 单句循环；
 - 倍速（0.5×~2×）、字幕偏移 ±0.2s、硬字幕挡条（拖动/缩放/透明度/持久化）、断点续播、播放历史；
@@ -102,6 +103,7 @@ tests/                  本机自动测试用例（归档，见下）
     LocalRangeServerTests.swift  Range 语义 + Source 淘汰/注销（本机起真实监听）
     SubtitleSegmenterTests.swift 碎片合并规则 + 合并后 id 连续编号
     OfflineDictionaryTests.swift 离线词典查询、词形反查、例句与本地优先路径
+    PlaybackInteractionPolicyTests.swift 回前台 Range 策略与字幕开关真值表
     Support/                     新增套件共用的断言工具与测试替身
 vendor/AMSMB2           SMB2 依赖（已提交）
 vendor/VLCKit.framework       VLCKit 4.0 2026-12-17，不提交；bootstrap-vlckit4.sh 下载
@@ -114,8 +116,9 @@ docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/
 ## 自动测试（本机，不依赖 NAS / 设备）
 
 ```bash
-./scripts/test-all.sh               # 一次跑完下面七套（398 项）
+./scripts/test-all.sh               # 一次跑完下面八套（420 项）
 ./scripts/test-playback-session.sh  # PlaybackSession 纯逻辑（93 项）
+./scripts/test-playback-interaction-policy.sh # 后台恢复策略与字幕开关（22 项）
 ./scripts/test-smb-gate.sh          # SMBSerialGate 互斥与唤醒（14 项）
 ./scripts/test-range-server.sh      # LocalRangeServer Range/Source 生命周期（45 项）
 ./scripts/test-subtitle-segmenter.sh # SubtitleSegmenter 合并、计词与迁移（48 项）
@@ -126,7 +129,7 @@ docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/
 
 用例归档在 `tests/`：`PlaybackSessionTests`（状态机）、`SMBSerialGateTests`（闸门）、
 `LocalRangeServerTests`（真实 NWListener + 本机 HTTP，替身在 `tests/Support/RangeServerStubs.swift`）、
-`OfflineDictionaryTests`（离线词典、词形与本地优先路径）。
+`OfflineDictionaryTests`（离线词典、词形与本地优先路径）、`PlaybackInteractionPolicyTests`（后台恢复与字幕开关）。
 新增套件都带 60s 看门狗，套件挂死会以非零码退出。
 
 ## 构建

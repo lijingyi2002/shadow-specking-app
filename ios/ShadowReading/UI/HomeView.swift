@@ -117,7 +117,7 @@ struct HomeView: View {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: .smrResumedFromBackground)) { _ in
-                launcher.resetRangeServer()
+                launcher.resetRangeServerForForeground()
                 guard ProcessInfo.processInfo.environment["SMR_AUTOPLAY_ON_RESUME"] == "1" else { return }
                 autoOpened = false
                 Task {

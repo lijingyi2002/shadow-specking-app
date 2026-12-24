@@ -11,6 +11,9 @@ final class PlaybackLauncher: ObservableObject {
     private var server: LocalRangeServer?
     private var registeredURL: URL?
 
+    /// `registeredURL` 覆盖 openSMB 已注册 Source、但 fullScreenCover 尚未赋值的短暂窗口。
+    var hasActivePlayback: Bool { selected != nil || registeredURL != nil }
+
     func ensureClient(settings: SettingsStore) async throws -> SMBClient {
         Diagnostics.log("launcher.ensureClient begin cached=\(client != nil)")
         if let client {
@@ -28,7 +31,16 @@ final class PlaybackLauncher: ObservableObject {
         return next
     }
 
-    /// 锁屏/后台后 NWListener 可能已失效但 started/port 仍为旧值；回前台必须重建监听。
+    /// 回前台时：没有播放器就重建监听；活跃播放器必须继续使用原端口与 Source。
+    func resetRangeServerForForeground() {
+        guard PlaybackRangeResumePolicy.shouldResetRangeServer(hasActivePlayback: hasActivePlayback) else {
+            Diagnostics.log("range server retained for active player port=\(server?.port ?? 0) sources=\(server?.sourceCount ?? 0)")
+            return
+        }
+        resetRangeServer()
+    }
+
+    /// 空闲回前台或显式调试时重建监听。
     func resetRangeServer() {
         server?.stop()
         server = nil
