@@ -7,18 +7,42 @@ struct DictionarySense: Identifiable, Hashable {
     let example: String?
 }
 
+struct DictionaryLookupResult {
+    enum Source: Equatable {
+        case offline
+        case online
+        case none
+    }
+
+    let offline: OfflineDictionaryEntry?
+    let onlineSenses: [DictionarySense]
+    let source: Source
+}
+
 enum DictionaryService {
     private static let lock = NSLock()
     private static var cache: [String: [DictionarySense]] = [:]
 
-    static func lookup(_ word: String) async -> [DictionarySense] {
-        let key = word.lowercased()
-        lock.lock()
-        if let cached = cache[key] {
-            lock.unlock()
-            return cached
+    static func lookup(
+        _ word: String,
+        offline offlineService: OfflineDictionaryService = .shared
+    ) async -> DictionaryLookupResult {
+        if let offline = await offlineService.lookupAsync(word) {
+            return DictionaryLookupResult(offline: offline, onlineSenses: [], source: .offline)
         }
-        lock.unlock()
+
+        let senses = await lookupOnline(word)
+        return DictionaryLookupResult(
+            offline: nil,
+            onlineSenses: senses,
+            source: senses.isEmpty ? .none : .online
+        )
+    }
+
+    private static func lookupOnline(_ word: String) async -> [DictionarySense] {
+        let key = OfflineDictionaryService.normalize(word)
+        guard !key.isEmpty else { return [] }
+        if let cached = cachedSenses(for: key) { return cached }
 
         guard let encoded = key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
               let url = URL(string: "https://api.dictionaryapi.dev/api/v2/entries/en/\(encoded)") else {
@@ -45,12 +69,22 @@ enum DictionaryService {
                     ))
                 }
             }
-            lock.lock()
-            cache[key] = senses
-            lock.unlock()
+            store(senses, for: key)
             return senses
         } catch {
             return []
         }
+    }
+
+    private static func cachedSenses(for key: String) -> [DictionarySense]? {
+        lock.lock()
+        defer { lock.unlock() }
+        return cache[key]
+    }
+
+    private static func store(_ senses: [DictionarySense], for key: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        cache[key] = senses
     }
 }

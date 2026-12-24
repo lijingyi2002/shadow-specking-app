@@ -23,6 +23,10 @@ echo "== ASRSubtitleBuilder 分段与 SRT =="
 "$ROOT/scripts/test-asr-builder.sh"
 
 echo
+echo "== OfflineDictionary 离线词典与词形反查 =="
+"$ROOT/scripts/test-offline-dictionary.sh"
+
+echo
 echo "== FavoriteSentenceMigration 收藏展开 =="
 "$ROOT/scripts/test-favorite-migration.sh"
 

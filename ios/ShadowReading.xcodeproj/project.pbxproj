@@ -23,6 +23,7 @@
 		3A0F24D42A6A9769EB6A3813 /* SRTCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = DAB6922797549510A8F1D71F /* SRTCore.framework */; };
 		3DD2F246CFF802D03E080595 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E81E29E7B93B757BC38BFCE /* SettingsView.swift */; };
 		3E554011F4F3770B979C95DB /* NASLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F90D1953C98C98E298BA757 /* NASLibrary.swift */; };
+		3EEFB53220B59BDF2D742A0D /* OfflineDictionaryService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFF17104C55722274D0468E6 /* OfflineDictionaryService.swift */; };
 		4415909E208EABC9BCAC36AD /* KeyboardShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D9DE1B861E4C5B28053C763 /* KeyboardShortcuts.swift */; };
 		49C604A4A471D7540AD76552 /* FavoritesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0F108C13F609D2C651B7D4B /* FavoritesView.swift */; };
 		4DE4A77B7DD1A4D777330868 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 46F5011BE4A12356B47C5F07 /* libsqlite3.tbd */; };
@@ -34,6 +35,7 @@
 		7520D23E3FCD94519A3745B7 /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98C1229939507468A526922F /* NetworkMonitor.swift */; };
 		76576E24D01DB06E442815E3 /* BrandTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC734A6145ECD44223C78A0E /* BrandTheme.swift */; };
 		7A5E80002DC55AC42565E377 /* SRTParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2C8098CE7DDEB6BA86D333 /* SRTParser.swift */; };
+		7B13786B526540085078804D /* offline_dictionary.sqlite in Resources */ = {isa = PBXBuildFile; fileRef = 38000AB286D81856A80AA38F /* offline_dictionary.sqlite */; };
 		7B57BE2DCB983BC8D169A5F9 /* SubtitleSegmenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ECAB7454BEA31036A19E5D1 /* SubtitleSegmenter.swift */; };
 		8BF3A2CE9FBDF1AC2EBA9DC5 /* SharedSRT.swift in Sources */ = {isa = PBXBuildFile; fileRef = 718D6DCD5ADA920C4527BC69 /* SharedSRT.swift */; };
 		8D4567F2F9ECAF099C15355D /* PlaybackSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3C023F174E583C9A1598401 /* PlaybackSession.swift */; };
@@ -102,6 +104,7 @@
 		3153FC62AB1EC7AD7C4E810A /* PlayerLayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerLayerView.swift; sourceTree = "<group>"; };
 		3320F1CF4D15D3F455A9621B /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
 		347303941FA1EA96BAD43491 /* LocalRangeServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalRangeServer.swift; sourceTree = "<group>"; };
+		38000AB286D81856A80AA38F /* offline_dictionary.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = offline_dictionary.sqlite; sourceTree = "<group>"; };
 		46F5011BE4A12356B47C5F07 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		4FE166DA0937114DBCB59840 /* PlaybackLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackLauncher.swift; sourceTree = "<group>"; };
 		56BEC93671B5A3BAAB875B17 /* SMBClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBClient.swift; sourceTree = "<group>"; };
@@ -137,6 +140,7 @@
 		B5172AB40013442511AEDD54 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
 		B74113477B39D8E901D0795C /* SMBClientKeeper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMBClientKeeper.swift; sourceTree = "<group>"; };
 		BC734A6145ECD44223C78A0E /* BrandTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandTheme.swift; sourceTree = "<group>"; };
+		BFF17104C55722274D0468E6 /* OfflineDictionaryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineDictionaryService.swift; sourceTree = "<group>"; };
 		D03982C46307A2CBAD620CAA /* OpenAITranslator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAITranslator.swift; sourceTree = "<group>"; };
 		D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MKVSubtitleExtractor.swift; sourceTree = "<group>"; };
 		D4D1B5CD3B70BAE623AAD10F /* VocabularyReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularyReviewView.swift; sourceTree = "<group>"; };
@@ -249,6 +253,7 @@
 				7D9DE1B861E4C5B28053C763 /* KeyboardShortcuts.swift */,
 				12EF23D5BD732F35CD2FC89E /* KeychainStore.swift */,
 				D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */,
+				BFF17104C55722274D0468E6 /* OfflineDictionaryService.swift */,
 				D03982C46307A2CBAD620CAA /* OpenAITranslator.swift */,
 				63F81C4248B9916AB46AF702 /* PlaybackHistoryStore.swift */,
 				3153FC62AB1EC7AD7C4E810A /* PlayerLayerView.swift */,
@@ -269,6 +274,7 @@
 				8A7D8D8E4404EBB12DCB0479 /* VocabularyStore.swift */,
 				AD499F6F9A25BE53D6580DDB /* Playback */,
 				91CE1F469B991C2AD499EECB /* Player */,
+				E40569C17412B0C530857B1C /* Resources */,
 				4F43E943F06D5BCBEF3CBBB9 /* SMB */,
 				7CA730FFE9E3F987C1254AC3 /* UI */,
 				1105225F68A5F6EFB7A5137E /* Views */,
@@ -301,6 +307,14 @@
 				E3C023F174E583C9A1598401 /* PlaybackSession.swift */,
 			);
 			path = Playback;
+			sourceTree = "<group>";
+		};
+		E40569C17412B0C530857B1C /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				38000AB286D81856A80AA38F /* offline_dictionary.sqlite */,
+			);
+			path = Resources;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -370,6 +384,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E478B59F870B6A2FF3EF3A6E /* Assets.xcassets in Resources */,
+				7B13786B526540085078804D /* offline_dictionary.sqlite in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -401,6 +416,7 @@
 				C3D3571EFB848CD02F0D035E /* MKVSubtitleExtractor.swift in Sources */,
 				3E554011F4F3770B979C95DB /* NASLibrary.swift in Sources */,
 				7520D23E3FCD94519A3745B7 /* NetworkMonitor.swift in Sources */,
+				3EEFB53220B59BDF2D742A0D /* OfflineDictionaryService.swift in Sources */,
 				E2C704035731AC613CAF1AF4 /* OpenAITranslator.swift in Sources */,
 				D26247A7CD5AAFBCBC34A7B0 /* ParentView.swift in Sources */,
 				278B5BAD3670BA85A3A7FD7B /* PlaybackHistoryStore.swift in Sources */,

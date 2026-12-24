@@ -116,6 +116,8 @@ struct ReviewView: View {
     @State private var againCount = 0
     @State private var remainingDue = 0
     @State private var wordTranslation: String?
+    @State private var wordTranslationIsOffline = false
+    @State private var wordPhonetic: String?
     @State private var translationError: String?
     @State private var translating = false
     @State private var translationConfig: TranslationSession.Configuration?
@@ -236,6 +238,11 @@ struct ReviewView: View {
                 } else {
                     GroupBox("这个词的中文含义") {
                         VStack(alignment: .leading, spacing: 8) {
+                            if let wordPhonetic, !wordPhonetic.isEmpty {
+                                Text("/\(wordPhonetic)/")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                            }
                             if translating {
                                 HStack(spacing: 8) {
                                     ProgressView().controlSize(.small)
@@ -245,6 +252,12 @@ struct ReviewView: View {
                                 Text(wordTranslation)
                                     .font(.title2.weight(.semibold))
                                     .foregroundStyle(.orange)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if wordTranslationIsOffline {
+                                    Text("来源：离线词典")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
                             } else if let translationError {
                                 Text(translationError)
                                     .font(.caption)
@@ -253,8 +266,10 @@ struct ReviewView: View {
                                 Text("暂无本地翻译").foregroundStyle(.secondary)
                             }
                             HStack {
-                                Button("重新翻译") { startTranslation(entry) }
-                                    .font(.caption)
+                                if !wordTranslationIsOffline {
+                                    Button("重新翻译") { startTranslation(entry) }
+                                        .font(.caption)
+                                }
                                 Spacer()
                                 Button("查看完整词卡") { selected = entry }
                                     .font(.caption)
@@ -338,6 +353,8 @@ struct ReviewView: View {
     private func prepare(_ entry: GlobalVocabEntry) {
         revealed = false
         wordTranslation = nil
+        wordTranslationIsOffline = false
+        wordPhonetic = nil
         translationError = nil
         translating = false
         translationConfig = nil
@@ -351,8 +368,24 @@ struct ReviewView: View {
     }
 
     private func startTranslation(_ entry: GlobalVocabEntry) {
-        translating = true
         translationError = nil
+        if let local = OfflineDictionaryService.shared.lookup(entry.word),
+           !local.translation.isEmpty {
+            wordTranslation = local.translation
+            wordTranslationIsOffline = true
+            let isExternalFormMatch = local.matchedForm.map {
+                $0.localizedCaseInsensitiveCompare(local.word) != .orderedSame
+            } ?? false
+            wordPhonetic = isExternalFormMatch ? nil : local.phonetic
+            translating = false
+            translationConfig = nil
+            diagnosing("offline word=\(entry.word) word=\(local.word)")
+            return
+        }
+
+        wordTranslationIsOffline = false
+        wordPhonetic = nil
+        translating = true
         wordTranslation = nil
         if let cached = TranslationCache.shared.get(
             videoPath: entry.videoPath,
@@ -376,6 +409,8 @@ struct ReviewView: View {
             try await session.prepareTranslation()
             let response = try await session.translate(entry.word)
             wordTranslation = response.targetText
+            wordTranslationIsOffline = false
+            wordPhonetic = nil
             TranslationCache.shared.set(
                 videoPath: entry.videoPath,
                 provider: "apple-word",

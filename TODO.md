@@ -1,6 +1,6 @@
 # 小影跟读 · 功能路线图 / TODO
 
-最后更新：2026-12-23
+最后更新：2026-12-24
 
 本文件记录已经确认的产品方向和逐项实施计划。每完成一项功能，必须同步更新：
 
@@ -21,9 +21,9 @@
 - ASR 只能听音频生成独立外挂字幕，不能抹掉画面里已经烧录的硬字幕；隐藏字幕时必须联动现有硬字幕遮挡条。
 - 词典以本地优先：本地查不到时才回退在线服务。
 
-## 下一项：ASR 生成硬字幕 MP4 的外挂字幕
+## 已完成：ASR 生成硬字幕 MP4 的外挂字幕
 
-**Status:** 第一版已实现并完成 iPad 真机生成验证；改动在 `dev/vlc4-session`，尚未提交。
+**Status:** 第一版已实现、完成 iPad 真机生成验证并推送至 `origin/dev/vlc4-session`（`e624d74`）。
 
 ### 目标
 
@@ -70,11 +70,11 @@
 - 生成字幕后可以正常翻译、自动暂停、点句、收藏、词汇抽取和录音。
 - 失败时有明确原因，不阻塞原视频播放。
 
-## 第二项：离线词典、词频标签和更多例句
+## 已完成：离线词典、词频标签和更多例句
 
-**Status:** 下一步，待 ASR 版本提交后开始。
+**Status:** 已实现并完成本机测试与 iPadOS 构建验证；改动在 `dev/vlc4-session`，待 iPad 真机验收后提交。
 
-当前英文释义依赖在线 `dictionaryapi.dev`，只有内存缓存；Apple 翻译和词汇 SQLite 是本地能力，但词典释义本身不是离线词典。
+旧版英文释义依赖在线 `dictionaryapi.dev`，离线时没有词典释义。新版已将裁剪后的只读词典随 App 打包，本地优先查询。
 
 ### 计划
 
@@ -84,9 +84,29 @@
 - 词形变化支持 `went → go`、`children → child` 等；词卡 UI 增加词频、考试标签和更多例句。
 - 控制 App 包体积，数据表版本化，不破坏已有 `vocabulary.sqlite3` 的复习记录。
 
+### Implementation Notes
+
+- 新增 `OfflineDictionaryService.swift`：以只读方式打开 App Bundle 内的 `offline_dictionary.sqlite`，带串行访问与内存缓存；不写 Documents，不创建 WAL/SHM，不改变用户词汇/复习库。
+- 数据包：`ios/ShadowReading/Resources/offline_dictionary.sqlite`，13MB，38,400 词、28,802 条词形映射、28,735 条例句（覆盖 16,314 词）。
+- 字段：中文释义、英文释义/词性、音标、Collins 星级、Oxford 3000、中考/高考/四六级/考研/托福/雅思/GRE 标签、BNC/现代语料排名、基础词形与屈折变化。
+- 词形关系：`went → go`、`children → child`、`happier → happy`、`gave → give` 已验证；精确收录的独立词条（如 `number`、`building`、`ground`、`saw`）始终保留自身释义和例句，不会被误重定向。
+- 例句：优先展示 Tatoeba 中英双语例句（保留中文和逐句 attribution），不足时补充 Open English WordNet 英文例句；过滤与目标词无关、过短过长和儿童不宜的内容。
+- `DictionaryService` 先查本地，命中即返回且不联网；未命中才回退 `dictionaryapi.dev`。
+- 词卡显示本地中文含义、音标、来源、考试/词频标签、英文释义、词形变化和更多例句；原句仍可按需使用 Apple Translation，且不影响已命中的本地释义。
+- 复习页揭晓答案时优先显示本地中文含义，本地未命中才走翻译缓存与 Apple Translation 回退。
+- 许可证与逐句署名见 `docs/THIRD-PARTY-NOTICES.md`；原始 63MB ECDICT CSV、60MB OEWN 压缩包和 Tatoeba 源文件不进入仓库。
+- 验证：OfflineDictionary 117 项；全量 Swift 测试 398 项；KMP 构建、无签名 iPadOS 构建和 App Bundle 资源哈希检查通过。
+
+### 已知限制
+
+- 38,400 词中约 16,314 词有本地句库例句；其余词仍可看中文/英文释义和字幕原句，暂无本地例句。
+- Tatoeba 中文沿用上游原文，可能同时出现简体和繁体。
+- ECDICT 原词条保留完整语义，包含少量不面向儿童的释义；如需严格儿童版，后续可做义项过滤。
+- `bluey` 这类不在常用词/考试词表中的专名未离线收录，会走在线回退。
+
 ## 第三项：适合当前孩子的跟读增强
 
-**Status:** 已确认方向，排在 ASR 与离线词典之后。
+**Status:** 已确认方向，排在离线词典真机验收之后。
 
 - 句内短语 A-B 循环：台本仍是完整一句，不拆原始字幕，但可循环一条中的某个短语。
 - 字幕渐隐：完整字幕 → 关键词提示 → 完全隐藏。

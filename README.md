@@ -34,7 +34,7 @@
 - 倍速（0.5×~2×）、字幕偏移 ±0.2s、硬字幕挡条（拖动/缩放/透明度/持久化）、断点续播、播放历史；
 - 键盘快捷键可配置，默认对齐 DashPlayer：空格/↑/w 播放暂停、←/a 上一句、→/d 下一句、↓/s 重播、u 自动暂停、e 英文、c 中文、b 中英、p 倍速、z/x 字幕偏移；
 - Apple 本地翻译（默认；`c` 开中文且缺翻译时自动触发）+ 可选 OpenAI 兼容 AI 翻译；
-- **字幕点词翻译**：大字幕英文按单词可点，点中后弹出词语释义卡：中文含义置顶、当前字幕语境、英文释义/词性；词卡标题旁有美音/英音两个朗读按钮（系统 TTS，两套音色统一女声）；复用 Apple 本地翻译缓存；
+- **字幕点词与离线词典**：大字幕英文按单词可点，点中后弹出词语释义卡；先查 App 内置的 38,400 词只读离线词典，立即显示中文/英文释义、音标、Collins 星级、Oxford 3000、考试标签、BNC/现代语料排名、词形变化与中英例句；支持 `went → go`、`children → child` 等词形反查；本地未命中时才回退 `dictionaryapi.dev` 和 Apple 本地翻译，词卡标题旁有美音/英音两个朗读按钮（系统 TTS，两套音色统一女声）；
 - **AI 整句学习**：播放页「AI 精读」，针对当前句生成整句翻译、一句话理解、语法/句型、重点词组、关键词汇、使用场景，并支持围绕当前句自由提问；复用现有 AI Base URL/模型/Key；
 - 双语字幕缓存、MKV 内嵌 SRT 提取（首次写回源目录 `.embedded.srt` 或本地缓存）；
 - **ASR 外挂字幕（iPadOS 26+）**：NAS 上的 MP4/MOV 没有源 `.srt`/`.asr.srt` 时，可手动点“生成字幕”；使用 Apple `SpeechAnalyzer` 端侧听写，按 ≤15 词自然分段；只把结果写回 NAS 源目录 `视频名.asr.srt`，不保存本地 `.asr.srt` 缓存，绝不覆盖已有字幕；ASR 字幕启用时自动联动硬字幕挡条；
@@ -62,7 +62,7 @@
 
 ### 词汇
 - KMP `VocabularyExtractor`：顺序、去重、停用词、轻量词形归一；
-- SQLite 跨视频词汇库（`Documents/vocabulary.sqlite3`）；播放页当前词表、词卡中文/英文释义、原句、出现次数；
+- SQLite 跨视频词汇库（`Documents/vocabulary.sqlite3`）；播放页当前词表、离线优先词卡、原句、出现次数；
 - 顶栏「词汇」独立页（不再是家长菜单里的弹窗）：今日待复习 / 全部词汇 / 搜索，默认**按出现频率**排序、可切按字母；每条显示出现次数，右侧播放按钮**跳到对应视频该句开头直接播放**（NAS 不可用时只提示、不跳转）；
 - **完整词汇复习**：忘记/模糊/认识/熟练四档评分、间隔到期、忘记本轮重排、每轮最多 20 个（到期旧词优先）、自动朗读/听发音、显示中文含义和字幕语境、完整词卡入口、会话统计与「再来一轮」；
 
@@ -101,29 +101,32 @@ tests/                  本机自动测试用例（归档，见下）
     SMBSerialGateTests.swift     串行闸门互斥/抛错释放/等待者唤醒
     LocalRangeServerTests.swift  Range 语义 + Source 淘汰/注销（本机起真实监听）
     SubtitleSegmenterTests.swift 碎片合并规则 + 合并后 id 连续编号
+    OfflineDictionaryTests.swift 离线词典查询、词形反查、例句与本地优先路径
     Support/                     新增套件共用的断言工具与测试替身
 vendor/AMSMB2           SMB2 依赖（已提交）
 vendor/VLCKit.framework       VLCKit 4.0 2026-12-17，不提交；bootstrap-vlckit4.sh 下载
 scripts/                bootstrap、build-core、generate-xcode、build-device、bootstrap-vlc、
                         make-test-media、start-test-smb、test-*
 docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/ISSUES/TOKEN-LOG、
-                        UI-REDESIGN、design/（mockup + 图标源文件）、evidence/
+                        THIRD-PARTY-NOTICES、UI-REDESIGN、design/（mockup + 图标源文件）、evidence/
 ```
 
 ## 自动测试（本机，不依赖 NAS / 设备）
 
 ```bash
-./scripts/test-all.sh               # 一次跑完下面六套
+./scripts/test-all.sh               # 一次跑完下面七套（398 项）
 ./scripts/test-playback-session.sh  # PlaybackSession 纯逻辑（93 项）
 ./scripts/test-smb-gate.sh          # SMBSerialGate 互斥与唤醒（14 项）
 ./scripts/test-range-server.sh      # LocalRangeServer Range/Source 生命周期（45 项）
 ./scripts/test-subtitle-segmenter.sh # SubtitleSegmenter 合并、计词与迁移（48 项）
-./scripts/test-favorite-migration.sh # 旧收藏按新台本行展开（22 项）
 ./scripts/test-asr-builder.sh       # ASR 15 词分段、SRT 与旧缓存清理（59 项）
+./scripts/test-offline-dictionary.sh # 离线词典、词形反查、例句与只读性（117 项）
+./scripts/test-favorite-migration.sh # 旧收藏按新台本行展开（22 项）
 ```
 
 用例归档在 `tests/`：`PlaybackSessionTests`（状态机）、`SMBSerialGateTests`（闸门）、
-`LocalRangeServerTests`（真实 NWListener + 本机 HTTP，替身在 `tests/Support/RangeServerStubs.swift`）。
+`LocalRangeServerTests`（真实 NWListener + 本机 HTTP，替身在 `tests/Support/RangeServerStubs.swift`）、
+`OfflineDictionaryTests`（离线词典、词形与本地优先路径）。
 新增套件都带 60s 看门狗，套件挂死会以非零码退出。
 
 ## 构建
@@ -198,7 +201,7 @@ xcrun devicectl device process launch --device <UDID> \
 - `Q` 按住录音尚未用外接键盘验收；
 - MKV 字幕仅支持 `S_TEXT/UTF8`；ASS/PGS/图像字幕、字幕轨选择未做；
 - 首次 MKV 字幕提取仍需扫描整份文件（约 1~2 分钟，取决于 NAS 速度）；后续可优化流式解析；
-- 离线词典/更多发音例句、片段收藏、ASR、Android 尚在后续计划；
+- 片段收藏、录音反馈与 Android 尚在后续计划；
 - 锁屏前已经暂停的旧播放器，后台回来自动重播仍会遇到 VLC input seek EOF（新开视频正常）；后续可单独处理；
 - VLCKit 4.0 仍是实验构建；本分支使用 2026-12-17 构建，包含 display layer flush 修复（vlc!11022），正式上架前继续复测；
 - 网络：VPN/虚拟局域网（utun/ipsec/ppp 等）已识别为可用；纯蜂窝无隧道仍走离线页；离线页「再试一次」可强制尝试 SMB；
@@ -214,6 +217,8 @@ App 沙盒 `Documents/`：
 - `vocabulary.sqlite3`、`playback-history.sqlite3`：词汇/播放历史；
 - `SubtitleCache/`：提取的字幕缓存；
 - `diagnostics.log`、`navigation-stress.log`：诊断/压力测试日志。
+
+App Bundle 内置只读 `offline_dictionary.sqlite`（约 13MB，38,400 词）；它不是用户数据，不写入 `Documents/`。原始 ECDICT/OEWN/Tatoeba 数据不进入仓库；裁剪后的数据库由 `scripts/build-offline-dictionary.py` 生成，许可和署名见 [`docs/THIRD-PARTY-NOTICES.md`](docs/THIRD-PARTY-NOTICES.md)。
 
 卸载 App 会删除整个沙盒；NAS 源目录的 `<视频名>.embedded.srt` 不会被删（但只含英文字幕，不含翻译/收藏/录音）。Keychain 中的 SMB 密码/AI Key 卸载后可能保留，需在设置里删除。
 

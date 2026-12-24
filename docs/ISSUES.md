@@ -1,5 +1,29 @@
 # Issue 记录
 
+## I-018：词卡释义依赖在线服务，缺少本地词频、词形与例句（已实现，待真机验收）
+
+- 背景：用户原以为词卡已经是离线词典；实际旧版只查询 `dictionaryapi.dev`，断网时英文释义为空，且没有本地词频、考试标签、词形反查和多例句。
+- 目标：在 App 内置一个小型只读词典，本地优先、查不到才在线回退；不修改用户 `Documents/vocabulary.sqlite3` 的词汇和 SRS 复习数据。
+- 数据实现：
+  - 基于 MIT 许可的 ECDICT 筛选 38,400 个常用/考试/Oxford/Collins 词条，保留中文释义、英文释义、音标、考试标签、BNC/现代语料词频和 `exchange` 词形数据；
+  - 额外合并 Tatoeba 中英双语例句与 Open English WordNet 英文例句，按词条裁剪、去重、相关性过滤和儿童不宜内容过滤；Tatoeba 逐句 attribution 保存在数据库并在词卡显示；
+  - 最终资源 `ios/ShadowReading/Resources/offline_dictionary.sqlite` 为 13,574,144 字节（约 13MB），38,400 词、28,802 条词形映射、28,735 条例句（覆盖 16,314 词）；
+  - `scripts/build-offline-dictionary.py` 可重复构建，原始大体积源数据不进入仓库。
+- 运行时实现：
+  - 新增 `OfflineDictionaryService`，只读打开 Bundle 内 SQLite，带串行队列和小型缓存，不生成 WAL/SHM、不写 Documents；
+  - 支持查询归一化与 `went → go`、`children → child`、`happier → happy`、`gave → give` 等词形反查；
+  - `DictionaryService` 本地命中后立即返回，不请求网络；只有本地未命中才回退在线 `dictionaryapi.dev`；
+  - 词卡新增音标、原形提示、Collins/Oxford/考试标签、BNC/现代语料排名、英文释义/词性、词形变化、“更多例句”和离线来源标识；
+  - 复习页揭晓答案优先显示本地中文释义，本地未命中才走翻译缓存/Apple Translation。
+- 许可与署名：ECDICT（MIT，Copyright (c) 2025 Linwei）、Open English WordNet 2026 base 3.1.0（CC BY 4.0）、Tatoeba via ManyThings `cmn-eng`（CC BY 2.0 FR）；详见 `docs/THIRD-PARTY-NOTICES.md`。
+- 验证：
+  - 精确收录的独立词条始终保留自身释义和例句（已回归 `number`、`building`、`meeting`、`ground`、`later`、`better`、`evening`、`left`、`saw`），并拒绝原形缺少英文释义的错误关系（`panicked`、`revered`、`spiraling`、`expedited`）；
+  - `OfflineDictionaryTests` 117 项通过；全量本机测试 398 项通过；
+  - 测试前后数据库 SHA-256 一致（`61ea9c046898e17b141290617f5a9d24edcdae87e788ec74e33aae6268e3da44`），无 `-wal/-shm/-journal` 残留；
+  - KMP 构建通过；无签名 iPadOS 构建通过；构建产物 `.app/offline_dictionary.sqlite` 与仓库资源哈希一致。
+- 已知限制：约 58% 词条没有本地句库例句；Tatoeba 中文保留原始简/繁体；ECDICT 未做儿童敏感义项过滤；`bluey` 等专名不在常用词表中，仍走在线回退。
+- 待验收：iPad 真机打开词卡，确认离线中文/英文释义、音标、词频/考试标签、词形提示、双语/英文例句与来源显示正常；断网时本地词条仍可查，未收录词才显示在线回退提示；旧 `vocabulary.sqlite3` 复习数据不受影响。
+
 ## I-016：台本合并导致跟读句子过长（dev/vlc4-session 已实现，待真机验收）
 
 - 报告：家长反馈 Love Monster S1E4 约 40 秒处一句过长，不到 9 岁的孩子一次很难跟读完成。
