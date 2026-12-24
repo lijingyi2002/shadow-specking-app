@@ -14,6 +14,23 @@
   - 旧收藏在对应视频再次打开时按时间范围展开到多条新台本行，保留元数据、去重、幂等；无匹配时保留原收藏，之后由用户手工整理。
 - 测试：SubtitleSegmenter 48 项、FavoriteSentenceMigration 22 项；本机全部 Swift/KMP 测试与无签名 iPadOS 构建通过；待真机验证 Love Monster 长句、自动暂停、收藏展开和重新录音。
 
+## I-017：硬字幕 MP4 无外挂字幕，ASR 生成外挂字幕（第一版已实现）
+
+- 背景：Love Monster S01 的 S01E01–E04 有同名 `.srt`；S01E05–S01E27 没有 `.srt`。检查 27 个 MP4 均只有音轨/视频轨，无文本字幕轨；抽查画面确认字幕烧录在画面中，需要 ASR 重新生成。
+- 第一版范围：NAS MP4/MOV、iPadOS 26+、用户手动点击；不处理本地文件、MKV/Bluey、云端 API 或 WhisperKit。
+- 实现：
+  - NAS MP4 以 8MB 分块下载到临时文件，`AVAudioFile` 直接读取 MP4 音轨，Apple `SpeechAnalyzer` 端侧转写；
+  - ASR 新生成字幕按 ≤15 词自然分段，优先标点、连接词和 `to` 边界；原始台本仍保持“只合并、不拆原始字幕、合并后 ≤12 词”规则；
+  - 只保存 NAS `视频名.asr.srt`，不写本地 `.asr.srt` 缓存；已有 `.srt`/`.asr.srt` 永不覆盖；NAS 写失败仅当前会话可用；
+  - 启动时一次性清理旧版本遗留的 `Documents/SubtitleCache/*.asr.srt`，普通 `.srt` 缓存保留；
+  - ASR 字幕启用时自动联动硬字幕挡条，关闭/打开 App 字幕时避免烧录字幕重复露出。
+- 验证：
+  - Mac POC 对 S01E05 MP4 直接分析约 10.7 秒，得到 91 条结果；
+  - iPad 真机成功生成 S01E05、S01E06 的 NAS `.asr.srt`；
+  - 真机启动日志确认 `asr legacy local cache removed count=2`，本地 `.asr.srt` 不再持久化；
+  - ASRSubtitleBuilder 59 项测试通过；全量 Swift 测试 281 项通过；KMP 与无签名 iPadOS 构建通过。
+- 已知限制：ASR 对人名、歌曲、连读可能误识别（如 “Pineapple Caton”）；第一版无纠错编辑器；本地文件 ASR 待后续。
+
 ## I-001：MP4（AVPlayer）偶尔跳转异常
 
 - 状态：待修（用户 2026-12-14 报告）

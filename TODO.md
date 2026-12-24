@@ -1,0 +1,117 @@
+# 小影跟读 · 功能路线图 / TODO
+
+最后更新：2026-12-23
+
+本文件记录已经确认的产品方向和逐项实施计划。每完成一项功能，必须同步更新：
+
+1. 本文件的 `Status` 与 `Implementation Notes`；
+2. 对应代码与自动化测试；
+3. `README.md` 和必要的 `docs/ISSUES.md` 说明；
+4. 真机验证结果与证据位置。
+
+实施仍采用分角色流程：Planner → Developer → Test Engineer → QA → 只读 Reviewer → 真机验收。
+
+## 已确认的产品原则
+
+- 当前主要使用者不到 9 岁。默认以「看懂 + 逐句复述 repeat-after」为主，不把同步影子跟读当默认要求。
+- 进阶影子跟读按阶段解锁：听读 → 短片段复述 → 整句复述 → 字幕渐隐 → 延迟跟读 → 同步影子。
+- 台本只合并原始字幕，不拆分任何原始字幕；单条原始长句超过 12 或 15 词也原样保留。
+- 合并条件：无句末标点、非音乐/音效、间隔 `<0.9s`、合并后英文词数 `<=12`；保留最多 4 cue、12 秒、200 字符保护。
+- ASR 不处理 Bluey 这类互动对白/音效密集的内容；优先面向 Love Monster 这类可跟读、但硬字幕烧录在 MP4 画面内的视频。
+- ASR 只能听音频生成独立外挂字幕，不能抹掉画面里已经烧录的硬字幕；隐藏字幕时必须联动现有硬字幕遮挡条。
+- 词典以本地优先：本地查不到时才回退在线服务。
+
+## 下一项：ASR 生成硬字幕 MP4 的外挂字幕
+
+**Status:** 第一版已实现并完成 iPad 真机生成验证；改动在 `dev/vlc4-session`，尚未提交。
+
+### 目标
+
+当 MP4/MOV 没有同名 `.srt`、也没有可提取的文本字幕轨时，从视频音轨在端侧生成一份带时间戳的英文外挂字幕，使字幕可以开关、翻译、逐句跳转、自动暂停和词汇学习。
+
+### 拟采用的实现路线
+
+- NAS MP4/MOV（第一版范围）：使用现有 `SMBClient` 分块下载 MP4 到临时文件，然后用 `AVAudioFile` 直接读取其中的音频轨，交给 Apple `SpeechAnalyzer` / `SpeechTranscriber`。验证发现 `AVAudioFile` 可以直接打开带视频的 MP4，不需要额外生成 PCM 文件。
+- 本地 MP4/MOV：后续复用同一生成链路；第一版先完成 NAS 路径。
+- iPadOS 26+：使用 Apple `SpeechAnalyzer`，端侧运行并输出带时间范围的结果；iPadOS 18–25 明确提示暂不支持，第一版不接 WhisperKit/云 API。
+- ASR 原始结果先按停顿和自然边界整理成适合跟读的短段，再接入现有 `SubtitleLine` / `SubtitleSegmenter` 流程；ASR 新生成阶段上限为 15 词（原始台本仍保持 12 词合并规则），优先在标点、连接词和 `to` 等自然边界切分，不能事后拆原始字幕。
+- ASR 字幕只持久化到 NAS 源目录 `视频名.asr.srt`；App 本地不保存 `.asr.srt` 缓存。启动时清理旧版本遗留的本地 `*.asr.srt` 缓存，普通 MKV `.srt` 缓存不受影响。
+
+### 已确认的产品边界
+
+1. NAS 路径 `/Volumes/Videos/Eason/LoveMonster/S1/` 已验证：S01E01–E04 有同名 `.srt`；S01E05–E27 没有 `.srt`；27 个 MP4 都没有文本字幕轨，抽查画面确认字幕烧录在视频画面中。
+2. NAS MP4 是第一优先级；本地文件以后再做。
+3. ASR 必须由用户手动点击开始，不自动运行。
+4. 第一版使用 Apple 原生 SpeechAnalyzer（iPadOS 26+），不接 WhisperKit/云 API。
+5. 源目录可写时生成 `视频名.asr.srt`，已有同名字幕永不覆盖；不在 App 本地持久化 ASR 字幕。
+6. 第一版不做复杂纠错编辑器，但标记 ASR 来源，并支持重新生成/删除；ASR 对歌曲、人名、连读可能出错。
+
+### 已完成的 POC
+
+- S01E05 音频（7 分钟）在 Mac 上用 `AVAudioFile` 直接读取 MP4，`SpeechAnalyzer` 首次安装资源后转写约 5.4 秒，得到 92 条带时间范围的结果。
+- 已确认 API：`SpeechTranscriber.isAvailable`、`AssetInventory.assetInstallationRequest`、`SpeechAnalyzer.analyzeSequence(from: AVAudioFile)`、`result.range`。
+- 质量样例：能正确识别大部分对白；存在少量误识别（如 “Pineapple Caton”），因此第一版需要保留“自动生成”标记和重新生成能力。
+
+### Implementation Notes
+
+- `ASRSubtitleGenerator.swift`：NAS MP4 以 8MB 分块下载到临时文件，`AVAudioFile` 直接读取 MP4 音轨，iPadOS 26+ `SpeechAnalyzer` 端侧转写；完成后删除临时文件。
+- `ASRSubtitleBuilder.swift`：过滤空句/纯标点，ASR 结果按 ≤15 词切分，优先句末标点、逗号、分号和自然连接词；S01E05 的 27 词样本切成 13+14，切点在 `it's time / to follow`。
+- `PlayerScreen.swift`：NAS `mp4/m4v/mov` 无字幕时显示手动“生成字幕”，生成前暂停 VLC；显示阶段/进度/取消；成功/失败提示；ASR 字幕自动启用硬字幕挡条；隐藏字幕不露出烧录字幕。
+- 文件规则：只写 NAS 的 `视频名.asr.srt`；已有 `.srt`/`.asr.srt` 永不覆盖；NAS 写失败时字幕仅在当前会话内存中使用并明确提示。
+- 本地缓存清理：App 启动时删除 `Documents/SubtitleCache/*.asr.srt`；真机日志确认 `asr legacy local cache removed count=2`，普通 `.srt` 缓存保留。
+- 验证：Mac POC 对 S01E05 约 10 秒得到 91 条结果；iPad 真机已成功生成 S01E05、S01E06 的 NAS `.asr.srt`；全量测试 281 项通过，KMP/无签名 Xcode 构建通过。
+- 已知限制：人名、歌曲、连读可能误识别；第一版无纠错编辑器；本地文件 ASR 后续再做。
+
+### 验收草案
+
+- 已有 `.srt` 的文件不触发 ASR，原字幕不被覆盖。
+- 硬字幕 MP4 能生成独立 SRT，显示为可开关字幕；关闭时硬字幕遮挡条生效。
+- 字幕与音频时间同步，后台/锁屏/退出后可恢复或重新生成。
+- 生成字幕后可以正常翻译、自动暂停、点句、收藏、词汇抽取和录音。
+- 失败时有明确原因，不阻塞原视频播放。
+
+## 第二项：离线词典、词频标签和更多例句
+
+**Status:** 下一步，待 ASR 版本提交后开始。
+
+当前英文释义依赖在线 `dictionaryapi.dev`，只有内存缓存；Apple 翻译和词汇 SQLite 是本地能力，但词典释义本身不是离线词典。
+
+### 计划
+
+- 评估 ECDICT 数据与许可证，裁剪 3–5 万常用词的只读 SQLite。
+- 本地优先字段：中文释义、英文释义、词性、词形变化、柯林斯星级、BNC/COCA 词频、考试标签、更多例句。
+- 先查本地，查不到再回退当前离线 API；查询结果缓存。
+- 词形变化支持 `went → go`、`children → child` 等；词卡 UI 增加词频、考试标签和更多例句。
+- 控制 App 包体积，数据表版本化，不破坏已有 `vocabulary.sqlite3` 的复习记录。
+
+## 第三项：适合当前孩子的跟读增强
+
+**Status:** 已确认方向，排在 ASR 与离线词典之后。
+
+- 句内短语 A-B 循环：台本仍是完整一句，不拆原始字幕，但可循环一条中的某个短语。
+- 字幕渐隐：完整字幕 → 关键词提示 → 完全隐藏。
+- 速度阶梯：0.75× → 0.9× → 1.0×，不强迫一开始就原速同步。
+- 弱句队列：根据重播次数、录音漏词和主动标记，自动生成需要复习的句子。
+- 录音反馈：ASR 识别孩子录音，提示漏词/多词/语速，不先用模糊总分。
+- 延迟跟读只作为熟悉短句的进阶模式，可配置 0.5/1/1.5 秒，不作为默认要求。
+
+## 后续候选
+
+- MKV 多字幕轨、ASS/PGS 和字幕轨选择。
+- 首次 MKV 字幕提取性能重新设计；此前 SMB 稀疏 Range 方案已真机否决。
+- 片段收藏与语境视频片段。
+- 录音多 take、导出/分享、波形与发音对比。
+- 离线下载整集视频、字幕和词汇。
+- 深色主题/字体大小/界面尺寸设置。
+- PiP/AirPlay、手势控制。
+- Android 客户端与 `PlaybackSession` KMP 化。
+- Phase 4 删除 LegacyAVPlayerScreen/AVPlayer 路径。
+- 正式发布前的 LGPL 合规和 VLCKit 4 长期稳定性验证。
+
+## 当前已知问题 / 技术债
+
+- I-003：首次 MKV 字幕提取仍需全量扫描；SMB 稀疏尝试失败，需另设计。
+- I-015：片尾最后一句反复 next 时 VLC 时间回跳的边界问题。
+- 锁屏前已暂停的旧播放器，回前台自动重播可能出现 VLC seek EOF。
+- I-008、I-014 和物理键盘 `Q` 按住录音仍待真机复验。
+- `docs/DASHPLAYER-GAP.md`、`docs/ISSUES.md` 中部分旧状态已经过期，后续整理。

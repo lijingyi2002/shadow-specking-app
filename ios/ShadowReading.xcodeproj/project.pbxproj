@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		04F2E3BB0BB32D77C5C2992B /* PlayerLayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3153FC62AB1EC7AD7C4E810A /* PlayerLayerView.swift */; };
 		061817A7F6B369A7A47B3463 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3320F1CF4D15D3F455A9621B /* App.swift */; };
+		0619AF5E15825F8EF80276BC /* ASRSubtitleGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 804080D4BA22A28DF94C6603 /* ASRSubtitleGenerator.swift */; };
 		0882090CC31155079502197A /* LocalRangeServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 347303941FA1EA96BAD43491 /* LocalRangeServer.swift */; };
 		0DF0B294E2F16E86F25B7E8D /* VLCKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 148F162152FE0D88EA001653 /* VLCKit.framework */; };
 		13B730AD6A5568E2D751DD16 /* ThumbnailStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A153AAEAD9F984061F4E8412 /* ThumbnailStore.swift */; };
@@ -41,6 +42,7 @@
 		A0CF1917E6D762026FA28489 /* VocabularyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A7D8D8E4404EBB12DCB0479 /* VocabularyStore.swift */; };
 		A2DFD760282242226FA19DD4 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5172AB40013442511AEDD54 /* SettingsStore.swift */; };
 		A56B439B321A8E091DB9733C /* FavoriteSentenceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79104B6B7D9170A8B96D9CB8 /* FavoriteSentenceStore.swift */; };
+		A66B65A02D889FA7A4572FE5 /* ASRSubtitleBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AE595D320F2F9F279FCE11F /* ASRSubtitleBuilder.swift */; };
 		A811143B6C8115CF721A3C5A /* SubtitleWordTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8B067D71B070A7FB2E23A13 /* SubtitleWordTap.swift */; };
 		AD9739007B9F6A5870344865 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12EF23D5BD732F35CD2FC89E /* KeychainStore.swift */; };
 		AE8DCDED941512BE4285816C /* LocalMediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4BCA76FD10CDF862536B1E /* LocalMediaView.swift */; };
@@ -89,6 +91,7 @@
 		148F162152FE0D88EA001653 /* VLCKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VLCKit.framework; path = ../vendor/VLCKit.framework; sourceTree = "<group>"; };
 		19DA911829B525DFD911C46B /* VLCNativeClock.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VLCNativeClock.h; sourceTree = "<group>"; };
 		1A55F999914994D73DF2CD3D /* AISentenceLearning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISentenceLearning.swift; sourceTree = "<group>"; };
+		1AE595D320F2F9F279FCE11F /* ASRSubtitleBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ASRSubtitleBuilder.swift; sourceTree = "<group>"; };
 		1BAD1721DA84D8557845A828 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1F30D6D1B40935E034F3D899 /* SharedVocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedVocabulary.swift; sourceTree = "<group>"; };
 		2652C3260C5AF5EB449079CC /* HardsubMaskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HardsubMaskView.swift; sourceTree = "<group>"; };
@@ -114,6 +117,7 @@
 		7BA6B038EFDE7C03404D44A3 /* RecorderController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecorderController.swift; sourceTree = "<group>"; };
 		7D9DE1B861E4C5B28053C763 /* KeyboardShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardShortcuts.swift; sourceTree = "<group>"; };
 		7DF8ACB92C15FC8ED2617532 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		804080D4BA22A28DF94C6603 /* ASRSubtitleGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ASRSubtitleGenerator.swift; sourceTree = "<group>"; };
 		816FF020C861360B99CB8372 /* ShowPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShowPage.swift; sourceTree = "<group>"; };
 		871020A0DDD5CE9B77F49490 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		8A7D8D8E4404EBB12DCB0479 /* VocabularyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularyStore.swift; sourceTree = "<group>"; };
@@ -235,6 +239,8 @@
 			children = (
 				1A55F999914994D73DF2CD3D /* AISentenceLearning.swift */,
 				3320F1CF4D15D3F455A9621B /* App.swift */,
+				1AE595D320F2F9F279FCE11F /* ASRSubtitleBuilder.swift */,
+				804080D4BA22A28DF94C6603 /* ASRSubtitleGenerator.swift */,
 				7DF8ACB92C15FC8ED2617532 /* Assets.xcassets */,
 				2B19C87D97C119E35DEE0A3F /* Diagnostics.swift */,
 				A6FF08BE8F963B1374E1EBAB /* DictionaryService.swift */,
@@ -376,6 +382,8 @@
 			files = (
 				F4ED7ABF8FD113230DDAF36E /* AISentenceLearning.swift in Sources */,
 				E224C5D95834AFED56FFBFAD /* AISentenceLearningSheet.swift in Sources */,
+				A66B65A02D889FA7A4572FE5 /* ASRSubtitleBuilder.swift in Sources */,
+				0619AF5E15825F8EF80276BC /* ASRSubtitleGenerator.swift in Sources */,
 				061817A7F6B369A7A47B3463 /* App.swift in Sources */,
 				76576E24D01DB06E442815E3 /* BrandTheme.swift in Sources */,
 				FF149053D36CD6397C1D821B /* BrowserView.swift in Sources */,

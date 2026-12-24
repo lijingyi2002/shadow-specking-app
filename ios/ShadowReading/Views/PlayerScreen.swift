@@ -20,6 +20,10 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     @Published var resumedFrom: Double?
     @Published var error: String?
     @Published var extractionStatus: String?
+    @Published var asrGenerating = false
+    @Published var canGenerateASR = false
+    @Published var noSubtitleDetected = false
+    @Published var isASRSubtitle = false
     @Published var translating = false
     @Published var translationMessage: String?
     @Published var translationError: String?
@@ -51,6 +55,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private var lastLoggedState: VLCMediaPlayerState?
     private var pollTimer: Timer?
     private var stressTask: Task<Void, Never>?
+    private var asrTask: Task<Void, Never>?
     private let lineBoundaryTolerance: Double = 0.06
 
     private var pendingNavigationIndex: Int? { session.pendingNavigationIndex }
@@ -183,12 +188,23 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         Diagnostics.log("VLC start \(item.title) size=\(item.size) kit=\(player.libraryInstance.version)")
         startStressIfRequested()
         pendingInitialTarget = item.initialSeekTime ?? resumedFrom
-        if let cached = loadCachedSubtitleLines() {
+        if item.subtitlePath != nil {
+            // 源目录字幕优先，缓存只能作为源字幕不可用时的回退。
+            Task {
+                if await loadSidecarSubtitleIfAvailable() { return }
+                if let cached = loadCachedSubtitleLines() {
+                    applyExtractedLines(cached)
+                    return
+                }
+                await extractEmbeddedSubtitles()
+                prepareASRStateIfNeeded()
+            }
+        } else if let cached = loadCachedSubtitleLines() {
             applyExtractedLines(cached)
         } else {
             Task {
-                if await loadSidecarSubtitleIfAvailable() { return }
                 await extractEmbeddedSubtitles()
+                prepareASRStateIfNeeded()
             }
         }
     }
@@ -213,6 +229,9 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         pollTimer = nil
         stressTask?.cancel()
         stressTask = nil
+        asrTask?.cancel()
+        asrTask = nil
+        asrGenerating = false
         Diagnostics.log("VLC stop")
         saveHistory(force: true)
         player.stop()
@@ -462,6 +481,107 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         }
     }
 
+    private func prepareASRStateIfNeeded() {
+        guard lines.isEmpty else {
+            canGenerateASR = false
+            noSubtitleDetected = false
+            return
+        }
+        guard item.subtitlePath == nil else {
+            canGenerateASR = false
+            noSubtitleDetected = false
+            if extractionStatus == nil {
+                extractionStatus = "源目录字幕读取失败"
+            }
+            return
+        }
+        let ext = (item.videoPath as NSString).pathExtension.lowercased()
+        guard client != nil, ["mp4", "m4v", "mov"].contains(ext) else {
+            canGenerateASR = false
+            return
+        }
+        noSubtitleDetected = true
+        if ASRSubtitleGenerator.isSupported {
+            canGenerateASR = true
+            extractionStatus = "无字幕，可手动生成英文字幕"
+        } else {
+            canGenerateASR = false
+            extractionStatus = "此视频无字幕；自动生成需要 iPadOS 26 或更高版本"
+        }
+    }
+
+    func startASR() {
+        guard canGenerateASR, !asrGenerating, let client else { return }
+        if player.isPlaying { player.pause() }
+        canGenerateASR = false
+        asrGenerating = true
+        noSubtitleDetected = true
+        extractionStatus = "准备生成英文字幕…"
+        Diagnostics.log("asr start path=\(item.videoPath) size=\(item.size)")
+
+        asrTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await ASRSubtitleGenerator.generate(
+                    client: client,
+                    videoPath: item.videoPath,
+                    videoSize: item.size
+                ) { [weak self] progress in
+                    let message = progress.message
+                    await MainActor.run { [weak self] in
+                        self?.extractionStatus = message
+                    }
+                }
+                applyExtractedLines(result.lines)
+                isASRSubtitle = true
+                asrGenerating = false
+                canGenerateASR = false
+                noSubtitleDetected = false
+                asrTask = nil
+                if result.sourceSaved, let sourcePath = result.sourcePath {
+                    extractionStatus = "已生成 ASR 字幕并保存到 NAS：\((sourcePath as NSString).lastPathComponent)"
+                } else {
+                    extractionStatus = "已生成，仅本次会话可用（未能写回 NAS）"
+                }
+                Diagnostics.log(
+                    "asr done lines=\(result.lines.count) sourceSaved=\(result.sourceSaved)"
+                )
+            } catch let error as ASRSubtitleGenerationError {
+                asrGenerating = false
+                asrTask = nil
+                if case .cancelled = error {
+                    canGenerateASR = true
+                    extractionStatus = "已取消生成字幕"
+                } else if case .unsupportedOS = error {
+                    canGenerateASR = false
+                    extractionStatus = error.localizedDescription
+                } else {
+                    canGenerateASR = true
+                    extractionStatus = error.localizedDescription
+                }
+                Diagnostics.log("asr failed path=\(item.videoPath) error=\(error.localizedDescription)")
+            } catch is CancellationError {
+                asrGenerating = false
+                asrTask = nil
+                canGenerateASR = true
+                extractionStatus = "已取消生成字幕"
+                Diagnostics.log("asr cancelled path=\(item.videoPath)")
+            } catch {
+                asrGenerating = false
+                asrTask = nil
+                canGenerateASR = true
+                extractionStatus = "生成字幕失败：\(error.localizedDescription)"
+                Diagnostics.log("asr failed path=\(item.videoPath) error=\(error.localizedDescription)")
+            }
+        }
+    }
+
+    func cancelASR() {
+        guard asrGenerating else { return }
+        extractionStatus = "正在取消生成字幕…"
+        asrTask?.cancel()
+    }
+
     private var subtitleCacheURL: URL? {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
         guard let docs else { return nil }
@@ -476,7 +596,9 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
               let text = try? String(contentsOf: url, encoding: .utf8),
               !text.isEmpty else { return nil }
         let parsed = SubtitleSegmenter.merge(SharedSRT.parse(text))
-        return parsed.isEmpty ? nil : parsed
+        guard !parsed.isEmpty else { return nil }
+        isASRSubtitle = false
+        return parsed
     }
 
     private func saveSubtitleCache(_ srt: String) {
@@ -505,8 +627,10 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
             guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { return false }
             let parsed = SubtitleSegmenter.merge(SharedSRT.parse(text))
             guard !parsed.isEmpty else { return false }
+            let asr = ASRSubtitleBuilder.isASRSubtitlePath(path)
             applyExtractedLines(parsed)
-            extractionStatus = "已使用源目录字幕"
+            isASRSubtitle = asr
+            extractionStatus = asr ? "已使用 ASR 自动字幕" : "已使用源目录字幕"
             return true
         } catch {
             return false
@@ -940,6 +1064,18 @@ struct PlayerScreen: View {
                 model.replayCurrent()
             }
         }
+        .onChange(of: model.isASRSubtitle) { _, isASR in
+            guard isASR, !model.lines.isEmpty else { return }
+            // ASR 字幕用于覆盖视频画面里的烧录硬字幕，显示 App 字幕时也要挡住原字幕，避免双层重叠。
+            if !maskEnabled { maskEnabled = true }
+        }
+        .onChange(of: model.subtitlesHidden) { _, hidden in
+            guard model.isASRSubtitle, !model.lines.isEmpty else { return }
+            // 关闭 App 字幕时确保原硬字幕被遮挡；重新打开时保留挡条，用户可从菜单手动关闭。
+            if hidden, !maskEnabled {
+                maskEnabled = true
+            }
+        }
         .onAppear {
             if let raw = ProcessInfo.processInfo.environment["SMR_DEBUG_CLOSE_PLAYER_AFTER"],
                let seconds = Double(raw), seconds > 0 {
@@ -1122,7 +1258,7 @@ struct PlayerScreen: View {
                 Text(model.item.title).font(.headline).lineLimit(1)
                 HStack(spacing: 8) {
                     if model.lines.isEmpty {
-                        Text("字幕加载中…")
+                        Text(model.asrGenerating ? "正在生成字幕…" : (model.noSubtitleDetected ? "无字幕" : "字幕加载中…"))
                     } else {
                         Text(model.currentLine.map { "第 \($0.id + 1) 句 / 共 \(model.lines.count) 句" } ?? "等待第一句 · \(model.lines.count) 句")
                     }
@@ -1152,6 +1288,20 @@ struct PlayerScreen: View {
                 Image(systemName: model.subtitlesHidden ? "eye.slash" : "eye")
             }
             .help("一键关字幕")
+            if model.asrGenerating {
+                Button(action: { model.cancelASR() }) {
+                    HStack(spacing: 4) {
+                        ProgressView().controlSize(.mini)
+                        Text("取消生成").font(.caption)
+                    }
+                }
+                .help("取消生成英文字幕")
+            } else if model.canGenerateASR {
+                Button(action: { model.startASR() }) {
+                    Label("生成字幕", systemImage: "captions.bubble").font(.caption)
+                }
+                .help("使用 Apple 端侧 ASR 生成英文字幕")
+            }
             Menu {
                 Button("Apple 本地翻译") {
                     startAppleTranslation()

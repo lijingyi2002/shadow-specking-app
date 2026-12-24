@@ -19,6 +19,10 @@ echo "== SubtitleSegmenter 合并与编号 =="
 "$ROOT/scripts/test-subtitle-segmenter.sh"
 
 echo
+echo "== ASRSubtitleBuilder 分段与 SRT =="
+"$ROOT/scripts/test-asr-builder.sh"
+
+echo
 echo "== FavoriteSentenceMigration 收藏展开 =="
 "$ROOT/scripts/test-favorite-migration.sh"
 

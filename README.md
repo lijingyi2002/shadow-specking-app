@@ -4,6 +4,8 @@
 
 当前分支：**dev/vlc4-session**（后续主要开发分支），版本 **0.9.8 (build 57)**；`main` 仍是 v0.9.6。
 
+功能路线图与待办见 [`TODO.md`](TODO.md)。
+
 ![首页](docs/evidence/home-favorites-v095b.png)
 ![收藏句子](docs/evidence/favorites-list-v095b.png)
 ![播放页](docs/evidence/player-light-v091b.png)
@@ -35,6 +37,7 @@
 - **字幕点词翻译**：大字幕英文按单词可点，点中后弹出词语释义卡：中文含义置顶、当前字幕语境、英文释义/词性；词卡标题旁有美音/英音两个朗读按钮（系统 TTS，两套音色统一女声）；复用 Apple 本地翻译缓存；
 - **AI 整句学习**：播放页「AI 精读」，针对当前句生成整句翻译、一句话理解、语法/句型、重点词组、关键词汇、使用场景，并支持围绕当前句自由提问；复用现有 AI Base URL/模型/Key；
 - 双语字幕缓存、MKV 内嵌 SRT 提取（首次写回源目录 `.embedded.srt` 或本地缓存）；
+- **ASR 外挂字幕（iPadOS 26+）**：NAS 上的 MP4/MOV 没有源 `.srt`/`.asr.srt` 时，可手动点“生成字幕”；使用 Apple `SpeechAnalyzer` 端侧听写，按 ≤15 词自然分段；只把结果写回 NAS 源目录 `视频名.asr.srt`，不保存本地 `.asr.srt` 缓存，绝不覆盖已有字幕；ASR 字幕启用时自动联动硬字幕挡条；
 - 自动暂停使用 VLC 10Hz 轮询 + 边界迟滞/grace 锁定，并有导航压力测试脚本（见下）。
 
 ### 句子收藏（v0.9.5）
@@ -110,12 +113,13 @@ docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/
 ## 自动测试（本机，不依赖 NAS / 设备）
 
 ```bash
-./scripts/test-all.sh               # 一次跑完下面五套
+./scripts/test-all.sh               # 一次跑完下面六套
 ./scripts/test-playback-session.sh  # PlaybackSession 纯逻辑（93 项）
 ./scripts/test-smb-gate.sh          # SMBSerialGate 互斥与唤醒（14 项）
 ./scripts/test-range-server.sh      # LocalRangeServer Range/Source 生命周期（45 项）
 ./scripts/test-subtitle-segmenter.sh # SubtitleSegmenter 合并、计词与迁移（48 项）
 ./scripts/test-favorite-migration.sh # 旧收藏按新台本行展开（22 项）
+./scripts/test-asr-builder.sh       # ASR 15 词分段、SRT 与旧缓存清理（59 项）
 ```
 
 用例归档在 `tests/`：`PlaybackSessionTests`（状态机）、`SMBSerialGateTests`（闸门）、
