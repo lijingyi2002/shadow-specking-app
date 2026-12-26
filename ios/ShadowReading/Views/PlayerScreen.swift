@@ -1077,7 +1077,6 @@ struct PlayerScreen: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var shortcutSettings = ShortcutSettings.shared
     @State private var appleTranslationConfig: TranslationSession.Configuration?
-    @State private var showVocabulary = false
     @State private var lookupWord: SubtitleWordLookup?
     @State private var sentenceLearningTarget: AISentenceLearningTarget?
     @State private var showMaskSettings = false
@@ -1088,6 +1087,8 @@ struct PlayerScreen: View {
     @AppStorage("hardsubMask.h") private var maskHeight = 0.13
     @AppStorage("hardsubMask.opacity") private var maskOpacity = 1.0
     @State private var showTranscript = true
+    @AppStorage("player.transcriptWidth") private var transcriptWidth = Double(TranscriptLayoutPolicy.defaultWidth)
+    @State private var transcriptPreviewWidth: CGFloat?
     @StateObject private var recorder = RecorderController()
     @StateObject private var recordingFeedback = RecordingFeedbackController()
     @ObservedObject private var favorites = FavoriteSentenceStore.shared
@@ -1106,6 +1107,14 @@ struct PlayerScreen: View {
         return recordingsByLine[model.currentIndex]?.url
     }
 
+    private var transcriptPaneWidth: CGFloat {
+        TranscriptLayoutPolicy.clamp(CGFloat(transcriptWidth))
+    }
+
+    private var transcriptHandleWidth: CGFloat {
+        transcriptPreviewWidth ?? transcriptPaneWidth
+    }
+
     init(item: PlaybackItem, settings: SettingsStore, client: SMBClient?) {
         Diagnostics.log("PlayerScreen.init begin \(item.title) path=\(item.videoPath)")
         _model = StateObject(wrappedValue: VLCPlayerViewModel(item: item, client: client))
@@ -1116,44 +1125,35 @@ struct PlayerScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            HStack(spacing: 0) {
-                videoPane
-                if showTranscript, !model.lines.isEmpty {
-                    Divider().overlay(Palette.border)
-                    TranscriptPane(
-                        lines: model.lines,
-                        currentIndex: model.currentIndex,
-                        showEnglish: model.showEnglish,
-                        showChinese: model.showChinese,
-                        onSeek: { line in
-                            recorder.stopPlayback()
-                            model.seekToLine(line)
-                        },
-                        onPrevious: { model.jump(by: -1) },
-                        onNext: { model.jump(by: 1) },
-                        onClose: { showTranscript = false },
-                        recordings: recordingsByLine,
-                        playingRecordingURL: recorder.lastRecordingURL,
-                        isPlayingRecording: recorder.isPlayingRecording,
-                        onPlayRecording: { rec in
-                            if recorder.isPlayingRecording && recorder.lastRecordingURL == rec.url {
-                                recorder.stopPlayback()
-                            } else {
-                                recorder.play(url: rec.url)
-                            }
-                        },
-                        onDeleteRecording: {
-                            recordingFeedback.clear()
-                            recorder.delete($0)
-                        },
-                        isFavorite: { line in
-                            favorites.isFavorite(videoPath: model.item.videoPath, start: line.start + model.subtitleOffset)
-                        },
-                        onToggleFavorite: { index, line in
-                            toggleFavorite(line: line, index: index)
+            GeometryReader { geometry in
+                ZStack(alignment: .topLeading) {
+                    HStack(spacing: 0) {
+                        videoPane
+                        if showTranscript, !model.lines.isEmpty {
+                            Color.clear
+                                .frame(width: TranscriptResizeHandle.layoutWidth)
+                                .background(Palette.bg)
+                            transcriptPane
+                                .frame(width: transcriptPaneWidth)
                         }
-                    )
-                    .frame(width: 380)
+                    }
+
+                    if showTranscript, !model.lines.isEmpty {
+                        TranscriptResizeHandle(
+                            committedWidth: $transcriptWidth,
+                            previewWidth: $transcriptPreviewWidth
+                        )
+                        .frame(
+                            width: TranscriptResizeHandle.touchWidth,
+                            height: geometry.size.height
+                        )
+                        .position(
+                            x: geometry.size.width
+                                - transcriptHandleWidth
+                                - TranscriptResizeHandle.layoutWidth / 2,
+                            y: geometry.size.height / 2
+                        )
+                    }
                 }
             }
         }
@@ -1232,15 +1232,12 @@ struct PlayerScreen: View {
                     recordKeyHeld = false
                     recorder.stop()
                 },
-                isActive: !showVocabulary && !showMaskSettings && lookupWord == nil && sentenceLearningTarget == nil
+                isActive: !showMaskSettings && lookupWord == nil && sentenceLearningTarget == nil
             )
             .frame(width: 0, height: 0)
         )
         .translationTask(appleTranslationConfig) { session in
             await model.translateWithApple(session)
-        }
-        .sheet(isPresented: $showVocabulary) {
-            VocabularySheet(entries: model.vocabulary, videoPath: model.item.videoPath)
         }
         .sheet(isPresented: $showMaskSettings) {
             maskSettingsSheet
@@ -1439,7 +1436,6 @@ struct PlayerScreen: View {
                     translationMessage: model.translationMessage,
                     hasCurrentLine: model.currentLine != nil,
                     subtitleOffset: model.subtitleOffset,
-                    vocabularyCount: model.vocabulary.count,
                     maskEnabled: maskEnabled,
                     maskOpacity: maskOpacity,
                     modeRawValue: model.mode.rawValue,
@@ -1464,7 +1460,6 @@ struct PlayerScreen: View {
                 },
                 onAdjustSubtitleOffset: { model.adjustSubtitleOffset($0) },
                 onResetSubtitleOffset: { model.resetSubtitleOffset() },
-                onOpenVocabulary: { showVocabulary = true },
                 onToggleMask: { maskEnabled = $0 },
                 onOpenMaskSettings: { showMaskSettings = true },
                 onResetMask: { resetMask() },
@@ -1565,6 +1560,42 @@ struct PlayerScreen: View {
             controls
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var transcriptPane: some View {
+        TranscriptPane(
+            lines: model.lines,
+            currentIndex: model.currentIndex,
+            showEnglish: model.showEnglish,
+            showChinese: model.showChinese,
+            onSeek: { line in
+                recorder.stopPlayback()
+                model.seekToLine(line)
+            },
+            onPrevious: { model.jump(by: -1) },
+            onNext: { model.jump(by: 1) },
+            onClose: { showTranscript = false },
+            recordings: recordingsByLine,
+            playingRecordingURL: recorder.lastRecordingURL,
+            isPlayingRecording: recorder.isPlayingRecording,
+            onPlayRecording: { rec in
+                if recorder.isPlayingRecording && recorder.lastRecordingURL == rec.url {
+                    recorder.stopPlayback()
+                } else {
+                    recorder.play(url: rec.url)
+                }
+            },
+            onDeleteRecording: {
+                recordingFeedback.clear()
+                recorder.delete($0)
+            },
+            isFavorite: { line in
+                favorites.isFavorite(videoPath: model.item.videoPath, start: line.start + model.subtitleOffset)
+            },
+            onToggleFavorite: { index, line in
+                toggleFavorite(line: line, index: index)
+            }
+        )
     }
 
     @ViewBuilder
@@ -1724,7 +1755,6 @@ private struct PlayerHeaderToolbarSnapshot: Equatable {
     let translationMessage: String?
     let hasCurrentLine: Bool
     let subtitleOffset: Double
-    let vocabularyCount: Int
     let maskEnabled: Bool
     let maskOpacity: Double
     let modeRawValue: String
@@ -1745,7 +1775,6 @@ private struct PlayerHeaderToolbar: View, Equatable {
     let onOpenSentenceLearning: () -> Void
     let onAdjustSubtitleOffset: (Double) -> Void
     let onResetSubtitleOffset: () -> Void
-    let onOpenVocabulary: () -> Void
     let onToggleMask: (Bool) -> Void
     let onOpenMaskSettings: () -> Void
     let onResetMask: () -> Void
@@ -1778,26 +1807,26 @@ private struct PlayerHeaderToolbar: View, Equatable {
 
     @ViewBuilder
     private var toolbarContent: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 4) {
             Button(action: onReplayCurrent) {
                 Image(systemName: "arrow.counterclockwise")
-                    .playerHeaderHitTarget(minWidth: 34)
+                    .playerHeaderButtonSurface(minWidth: 34)
             }
             .help("重播当前句")
 
             Button(action: onToggleSubtitles) {
                 Image(systemName: snapshot.subtitlesHidden ? "eye.slash" : "eye")
-                    .playerHeaderHitTarget(minWidth: 34)
+                    .playerHeaderButtonSurface(minWidth: 34)
             }
             .help("一键关字幕")
 
             Button(action: onCycleLearningSubtitle) {
                 Label(learningStage.buttonTitle, systemImage: learningStage.iconName)
-                    .font(.caption)
-                    .playerHeaderHitTarget()
+                    .font(.caption2.weight(.medium))
+                    .playerHeaderButtonSurface(minWidth: 42)
             }
             .disabled(snapshot.linesEmpty)
-            .help("开始学习：关键词 → 隐藏 → 完整")
+            .help("学习：关键词 → 隐藏 → 完整")
 
             if snapshot.asrGenerating {
                 Button(action: onCancelASR) {
@@ -1805,14 +1834,14 @@ private struct PlayerHeaderToolbar: View, Equatable {
                         ProgressView().controlSize(.mini)
                         Text("取消生成").font(.caption)
                     }
-                    .playerHeaderHitTarget()
+                    .playerHeaderButtonSurface()
                 }
                 .help("取消生成英文字幕")
             } else if snapshot.canGenerateASR {
                 Button(action: onStartASR) {
                     Label("生成字幕", systemImage: "captions.bubble")
                         .font(.caption)
-                        .playerHeaderHitTarget()
+                        .playerHeaderButtonSurface()
                 }
                 .help("使用 Apple 端侧 ASR 生成英文字幕")
             }
@@ -1832,14 +1861,14 @@ private struct PlayerHeaderToolbar: View, Equatable {
                     }
                     Text("翻译").font(.caption)
                 }
-                .playerHeaderHitTarget()
+                .playerHeaderButtonSurface()
             }
             .disabled(snapshot.translating)
 
             Button(action: onOpenSentenceLearning) {
                 Label("AI 精读", systemImage: "sparkles")
                     .font(.caption)
-                    .playerHeaderHitTarget()
+                    .playerHeaderButtonSurface()
             }
             .disabled(!snapshot.hasCurrentLine)
 
@@ -1851,15 +1880,8 @@ private struct PlayerHeaderToolbar: View, Equatable {
             } label: {
                 Text(String(format: "同步%+.1fs", snapshot.subtitleOffset))
                     .font(.caption.monospacedDigit())
-                    .playerHeaderHitTarget()
+                    .playerHeaderButtonSurface()
             }
-
-            Button(action: onOpenVocabulary) {
-                Label("词汇 \(snapshot.vocabularyCount)", systemImage: "text.book.closed")
-                    .font(.caption)
-                    .playerHeaderHitTarget()
-            }
-            .disabled(snapshot.vocabularyCount == 0)
 
             Menu {
                 Toggle(
@@ -1874,7 +1896,7 @@ private struct PlayerHeaderToolbar: View, Equatable {
             } label: {
                 Label("挡条", systemImage: "rectangle.dashed")
                     .font(.caption)
-                    .playerHeaderHitTarget()
+                    .playerHeaderButtonSurface()
             }
 
             Menu {
@@ -1892,7 +1914,7 @@ private struct PlayerHeaderToolbar: View, Equatable {
             } label: {
                 Label(mode.title, systemImage: mode.icon)
                     .font(.caption)
-                    .playerHeaderHitTarget()
+                    .playerHeaderButtonSurface()
             }
 
             Menu {
@@ -1910,7 +1932,7 @@ private struct PlayerHeaderToolbar: View, Equatable {
             } label: {
                 Text(rateLabel(Double(snapshot.rate)))
                     .font(.caption.monospacedDigit())
-                    .playerHeaderHitTarget(minWidth: 44)
+                    .playerHeaderButtonSurface(minWidth: 44)
             }
         }
     }
@@ -1921,10 +1943,80 @@ private struct PlayerHeaderToolbar: View, Equatable {
     }
 }
 
+private struct TranscriptResizeHandle: View {
+    static let layoutWidth: CGFloat = 8
+    static let touchWidth: CGFloat = 28
+
+    @Binding var committedWidth: Double
+    @Binding var previewWidth: CGFloat?
+    @State private var dragStartWidth: CGFloat?
+
+    private var resolvedWidth: CGFloat {
+        previewWidth ?? TranscriptLayoutPolicy.clamp(CGFloat(committedWidth))
+    }
+
+    private var isDragging: Bool {
+        previewWidth != nil
+    }
+
+    var body: some View {
+        ZStack {
+            Rectangle()
+                .fill(isDragging ? Palette.coral.opacity(0.55) : Palette.border.opacity(0.75))
+                .frame(width: 1)
+            Image(systemName: "arrow.left.and.right")
+                .font(.system(size: 8, weight: .semibold))
+                .foregroundStyle(isDragging ? Palette.coral : Palette.muted)
+                .frame(width: 16, height: 30)
+                .background(
+                    isDragging ? Palette.coralSoft : Palette.card,
+                    in: RoundedRectangle(cornerRadius: 5)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5)
+                        .stroke(isDragging ? Palette.coral : Palette.border, lineWidth: 1)
+                )
+                .shadow(color: Palette.shadow.opacity(isDragging ? 0.14 : 0.05), radius: 2, y: 1)
+        }
+        .frame(width: Self.touchWidth)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .onChanged { value in
+                    if dragStartWidth == nil { dragStartWidth = resolvedWidth }
+                    let start = dragStartWidth ?? resolvedWidth
+                    let proposed = start - value.translation.width
+                    previewWidth = TranscriptLayoutPolicy.clamp(proposed)
+                }
+                .onEnded { _ in
+                    if let previewWidth {
+                        committedWidth = Double(previewWidth)
+                    }
+                    previewWidth = nil
+                    dragStartWidth = nil
+                }
+        )
+        .onTapGesture(count: 2) {
+            previewWidth = nil
+            committedWidth = Double(TranscriptLayoutPolicy.defaultWidth)
+        }
+        .help("左右拖动调整台本宽度；双击恢复 \(Int(TranscriptLayoutPolicy.defaultWidth))pt")
+        .accessibilityLabel("调整台本宽度")
+        .accessibilityValue("\(Int(resolvedWidth))pt")
+    }
+}
+
 private extension View {
-    func playerHeaderHitTarget(minWidth: CGFloat = 0) -> some View {
+    func playerHeaderButtonSurface(minWidth: CGFloat = 0) -> some View {
         padding(.horizontal, 6)
-            .frame(minWidth: minWidth, minHeight: 38)
+            .frame(minWidth: minWidth, minHeight: 32)
+            .background(Palette.bg, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(Palette.border, lineWidth: 1)
+            )
+            .padding(.vertical, 3)
             .contentShape(Rectangle())
     }
 }

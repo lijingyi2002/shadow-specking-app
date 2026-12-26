@@ -9,6 +9,7 @@ struct PlaybackInteractionPolicyTests {
         testEnglishToggleClosesChinese()
         testChineseToggleOnlyChangesChinese()
         testToggleBothKeepsExistingBehavior()
+        testTranscriptWidthClamp()
 
         finish("PlaybackInteractionPolicy")
     }
@@ -90,5 +91,32 @@ struct PlaybackInteractionPolicyTests {
             SubtitleVisibilityState(english: false, chinese: false)
         )
         check(bothOff.english && bothOff.chinese, "两者全关时 toggleBoth 应全部开启")
+    }
+
+    private static func testTranscriptWidthClamp() {
+        check(
+            TranscriptLayoutPolicy.clamp(200) == 240,
+            "台本宽度小于 240pt 时应钳制到 240pt"
+        )
+        check(
+            TranscriptLayoutPolicy.clamp(240) == 240,
+            "台本宽度 240pt 应保持不变"
+        )
+        check(
+            TranscriptLayoutPolicy.clamp(420) == 420,
+            "范围内的台本宽度应保持不变"
+        )
+        check(
+            TranscriptLayoutPolicy.clamp(500) == 500,
+            "台本宽度 500pt 应保持不变"
+        )
+        check(
+            TranscriptLayoutPolicy.clamp(760) == 500,
+            "台本宽度大于 500pt 时应钳制到 500pt"
+        )
+        check(
+            TranscriptLayoutPolicy.clamp(.nan) == TranscriptLayoutPolicy.defaultWidth,
+            "非法台本宽度应回退到默认值"
+        )
     }
 }

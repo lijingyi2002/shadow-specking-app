@@ -114,7 +114,7 @@ struct SettingsView: View {
             } header: {
                 Text("快捷键")
             } footer: {
-                Text("多个键用英文逗号分隔；支持字母、space、left/right/up/down、return、tab。默认：e 英文、c 中文、l 开始学习、u 自动暂停、空格播放/暂停。")
+                Text("多个键用英文逗号分隔；支持字母、space、left/right/up/down、return、tab。默认：e 英文、c 中文、l 学习、u 自动暂停、空格播放/暂停。")
             }
 
             Section {

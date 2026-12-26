@@ -45,11 +45,11 @@ struct TranscriptPane: View {
                                 Button {
                                     onSeek(line)
                                 } label: {
-                                    HStack(alignment: .top, spacing: 10) {
+                                    HStack(alignment: .top, spacing: 8) {
                                         Text(formatTime(line.start))
                                             .font(.caption2.monospacedDigit())
                                             .foregroundStyle(Palette.muted)
-                                            .frame(width: 40, alignment: .leading)
+                                            .frame(width: 30, alignment: .leading)
                                         VStack(alignment: .leading, spacing: 3) {
                                             if showEnglish {
                                                 Text(line.en)
@@ -118,24 +118,15 @@ struct TranscriptPane: View {
     @ViewBuilder
     private func recordingControl(index: Int) -> some View {
         if let recording = recordings[index] {
-            HStack(spacing: 4) {
-                Button {
-                    if isPlayingRecording && playingRecordingURL == recording.url {
-                        onPlayRecording(recording) // 由上层 toggle stop
-                    } else {
-                        onPlayRecording(recording)
-                    }
-                } label: {
-                    Image(systemName: (isPlayingRecording && playingRecordingURL == recording.url) ? "stop.circle.fill" : "play.circle.fill")
-                        .foregroundStyle(.orange)
-                }
-                .buttonStyle(.plain)
-                .help("回放这句录音")
-
+            let isPlayingThis = isPlayingRecording && playingRecordingURL == recording.url
+            Button {
+                onPlayRecording(recording)
+            } label: {
                 Image(systemName: "mic.fill")
-                    .foregroundStyle(.orange)
-                    .help("这句已录音")
+                    .foregroundStyle(isPlayingThis ? Palette.coralDeep : Palette.coral)
             }
+            .buttonStyle(.plain)
+            .help(isPlayingThis ? "停止回放这句录音" : "点击麦克风回放这句录音")
         } else {
             Image(systemName: "mic")
                 .foregroundStyle(Palette.muted.opacity(0.45))

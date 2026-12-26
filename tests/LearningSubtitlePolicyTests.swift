@@ -29,7 +29,7 @@ struct LearningSubtitlePolicyTests {
 
     private static func testLearningStageLoop() {
         var stage: LearningSubtitleStage = .full
-        check(stage.buttonTitle == "开始学习", "正常完整字幕按钮应显示开始学习")
+        check(stage.buttonTitle == "学习", "正常完整字幕按钮应显示学习")
         check(stage.iconName == "graduationcap", "正常完整字幕按钮应使用学习图标")
 
         stage = LearningSubtitlePolicy.next(after: stage)
@@ -172,7 +172,7 @@ struct LearningSubtitlePolicyTests {
     private static func testShortcutAction() {
         check(ShortcutAction.allCases.contains(.cycleLearningSubtitle), "快捷键动作应包含学习字幕循环")
         check(
-            ShortcutAction.cycleLearningSubtitle.title == "开始学习 / 切换字幕渐隐",
+            ShortcutAction.cycleLearningSubtitle.title == "学习 / 切换字幕渐隐",
             "学习字幕快捷键标题应清晰"
         )
         check(ShortcutAction.cycleLearningSubtitle.defaultKeys == "l", "学习字幕默认快捷键应为 l")

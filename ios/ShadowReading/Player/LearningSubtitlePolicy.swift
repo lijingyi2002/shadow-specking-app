@@ -8,7 +8,7 @@ enum LearningSubtitleStage: String, CaseIterable, Equatable {
 
     var buttonTitle: String {
         switch self {
-        case .full: return "开始学习"
+        case .full: return "学习"
         case .keywords: return "关键词"
         case .hidden: return "隐藏"
         }

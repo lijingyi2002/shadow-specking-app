@@ -59,3 +59,15 @@ enum PlaybackRateOptions {
         return rates[(index + 1) % rates.count]
     }
 }
+
+/// 播放页右侧台本的手动宽度范围与默认值。
+enum TranscriptLayoutPolicy {
+    static let minimumWidth: CGFloat = 240
+    static let maximumWidth: CGFloat = 500
+    static let defaultWidth: CGFloat = 340
+
+    static func clamp(_ width: CGFloat) -> CGFloat {
+        guard width.isFinite else { return defaultWidth }
+        return min(max(width, minimumWidth), maximumWidth)
+    }
+}
