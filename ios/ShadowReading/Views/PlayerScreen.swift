@@ -30,6 +30,8 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     @Published var showEnglish = true
     @Published var showChinese = false
     @Published var subtitlesHidden = false
+    @Published var learningSubtitleStage: LearningSubtitleStage = .full
+    @Published var learningKeywordHint = ""
     @Published var subtitleOffset: Double = 0 {
         didSet { session.setSubtitleOffset(subtitleOffset) }
     }
@@ -56,6 +58,8 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     private var pollTimer: Timer?
     private var stressTask: Task<Void, Never>?
     private var asrTask: Task<Void, Never>?
+    private var learningHintTask: Task<Void, Never>?
+    private var learningHintSentence: String?
     private let lineBoundaryTolerance: Double = 0.06
 
     private var pendingNavigationIndex: Int? { session.pendingNavigationIndex }
@@ -73,12 +77,17 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
 
     /// 把 Session 的状态同步给 SwiftUI（lines 由模型持有，避免覆盖翻译后的中文）。
     private func syncFromSession() {
+        let previousIndex = currentIndex
         currentIndex = session.currentIndex
         isPlaying = session.isPlaying
         awaitingReplay = session.awaitingReplay
         if !session.awaitingReplay { pausedAtTime = nil }
         if pausedRewindTime == nil {
             currentTime = session.currentTime
+        }
+        if previousIndex != currentIndex {
+            updateLearningKeywordHintIfNeeded()
+            prewarmLearningHints()
         }
     }
 
@@ -134,7 +143,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         Diagnostics.log("VLCViewModel.init player ready")
         super.init()
         let saved = UserDefaults.standard.double(forKey: "playback.rate")
-        rate = saved > 0 ? Float(saved) : 1.0
+        rate = PlaybackRateOptions.normalized(saved > 0 ? Float(saved) : 1.0)
         Diagnostics.log("VLCViewModel.init done")
     }
 
@@ -232,6 +241,8 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         asrTask?.cancel()
         asrTask = nil
         asrGenerating = false
+        learningHintTask?.cancel()
+        learningHintTask = nil
         Diagnostics.log("VLC stop")
         saveHistory(force: true)
         player.stop()
@@ -302,15 +313,14 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
     }
 
     func setRate(_ value: Float) {
-        rate = value
-        UserDefaults.standard.set(Double(value), forKey: "playback.rate")
-        player.rate = value
+        let normalized = PlaybackRateOptions.normalized(value)
+        rate = normalized
+        UserDefaults.standard.set(Double(normalized), forKey: "playback.rate")
+        player.rate = normalized
     }
 
     func cycleRate() {
-        let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
-        let current = rates.firstIndex(where: { abs($0 - rate) < 0.01 }) ?? 2
-        setRate(rates[(current + 1) % rates.count])
+        setRate(PlaybackRateOptions.next(after: rate))
     }
 
     func toggleMode() {
@@ -326,6 +336,7 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         showEnglish = next.english
         showChinese = next.chinese
         subtitlesHidden = false
+        resetLearningSubtitleMode()
     }
 
     func toggleChinese() {
@@ -344,6 +355,79 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         showEnglish = next.english
         showChinese = next.chinese
         subtitlesHidden = false
+        resetLearningSubtitleMode()
+    }
+
+    /// 一键循环学习模式：完整 → 关键词 → 隐藏 → 完整。
+    func cycleLearningSubtitle() {
+        guard !lines.isEmpty else { return }
+        let next = LearningSubtitlePolicy.next(after: learningSubtitleStage)
+        switch next {
+        case .full:
+            resetLearningSubtitleMode()
+        case .keywords:
+            showEnglish = true
+            subtitlesHidden = false
+            learningSubtitleStage = .keywords
+            learningHintSentence = nil
+            learningKeywordHint = ""
+            updateLearningKeywordHintIfNeeded()
+            prewarmLearningHints()
+        case .hidden:
+            learningSubtitleStage = .hidden
+            learningHintTask?.cancel()
+            learningHintTask = nil
+        }
+    }
+
+    private func resetLearningSubtitleMode() {
+        learningHintTask?.cancel()
+        learningHintTask = nil
+        learningSubtitleStage = .full
+        learningKeywordHint = ""
+        learningHintSentence = nil
+    }
+
+    private func updateLearningKeywordHintIfNeeded() {
+        guard learningSubtitleStage == .keywords,
+              let sentence = currentLine?.en,
+              !sentence.isEmpty else {
+            if learningSubtitleStage != .keywords {
+                learningHintTask?.cancel()
+                learningHintTask = nil
+            } else {
+                learningHintSentence = nil
+                learningKeywordHint = ""
+            }
+            return
+        }
+        if learningHintSentence == sentence, !learningKeywordHint.isEmpty {
+            return
+        }
+
+        learningHintTask?.cancel()
+        learningHintSentence = sentence
+        let fallback = LearningSubtitleKeywordService.fallbackHint(for: sentence)
+        learningKeywordHint = fallback
+        learningHintTask = Task { @MainActor [weak self] in
+            let enriched = await LearningSubtitleKeywordService.shared.hintAsync(for: sentence)
+            guard let self,
+                  !Task.isCancelled,
+                  self.learningSubtitleStage == .keywords,
+                  self.learningHintSentence == sentence else { return }
+            if !enriched.isEmpty {
+                self.learningKeywordHint = enriched
+            }
+        }
+    }
+
+    private func prewarmLearningHints() {
+        guard learningSubtitleStage == .keywords, !lines.isEmpty else { return }
+        let indices: [Int] = currentIndex >= 0
+            ? [currentIndex + 1].filter { lines.indices.contains($0) }
+            : [0]
+        let sentences = indices.map { lines[$0].en }.filter { !$0.isEmpty }
+        LearningSubtitleKeywordService.shared.prewarm(sentences)
     }
 
     func adjustSubtitleOffset(_ delta: Double) {
@@ -765,6 +849,8 @@ final class VLCPlayerViewModel: NSObject, ObservableObject, VLCMediaPlayerDelega
         let actions = session.tick(time: rawTime(), isPlaying: player.isPlaying, now: nowRef())
         apply(actions)
         syncFromSession()
+        updateLearningKeywordHintIfNeeded()
+        prewarmLearningHints()
     }
 
     // MARK: - 诊断压力测试（只记录，不改变跳转实现）
@@ -1082,6 +1168,13 @@ struct PlayerScreen: View {
                 maskEnabled = true
             }
         }
+        .onChange(of: model.learningSubtitleStage) { _, stage in
+            guard stage == .hidden, model.isASRSubtitle, !model.lines.isEmpty else { return }
+            // 学习模式进入“隐藏”时同样盖住画面中烧录的硬字幕。
+            if !maskEnabled {
+                maskEnabled = true
+            }
+        }
         .onAppear {
             if let raw = ProcessInfo.processInfo.environment["SMR_DEBUG_CLOSE_PLAYER_AFTER"],
                let seconds = Double(raw), seconds > 0 {
@@ -1107,6 +1200,7 @@ struct PlayerScreen: View {
                     .nextPlaybackRate: { model.cycleRate() },
                     .subtitleDelayMinus: { model.adjustSubtitleOffset(-0.2) },
                     .subtitleDelayPlus: { model.adjustSubtitleOffset(0.2) },
+                    .cycleLearningSubtitle: { model.cycleLearningSubtitle() },
                 ],
                 onRecordDown: {
                     recordKeyHeld = true
@@ -1294,6 +1388,12 @@ struct PlayerScreen: View {
                 Image(systemName: model.subtitlesHidden ? "eye.slash" : "eye")
             }
             .help("一键关字幕")
+            Button { model.cycleLearningSubtitle() } label: {
+                Label(model.learningSubtitleStage.buttonTitle, systemImage: model.learningSubtitleStage.iconName)
+                    .font(.caption)
+            }
+            .disabled(model.lines.isEmpty)
+            .help("开始学习：关键词 → 隐藏 → 完整")
             if model.asrGenerating {
                 Button(action: { model.cancelASR() }) {
                     HStack(spacing: 4) {
@@ -1376,11 +1476,11 @@ struct PlayerScreen: View {
                 Label(model.mode.title, systemImage: model.mode.icon).font(.caption)
             }
             Menu {
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { value in
+                ForEach(PlaybackRateOptions.rates, id: \.self) { value in
                     Button {
-                        model.setRate(Float(value))
+                        model.setRate(value)
                     } label: {
-                        if abs(model.rate - Float(value)) < 0.01 {
+                        if abs(model.rate - value) < 0.01 {
                             Label(rateLabel(Double(value)), systemImage: "checkmark")
                         } else {
                             Text(rateLabel(Double(value)))
@@ -1428,7 +1528,7 @@ struct PlayerScreen: View {
                 }
             }
 
-            if !model.lines.isEmpty && !model.subtitlesHidden {
+            if !model.lines.isEmpty && !model.subtitlesHidden && hasVisibleSubtitleContent {
                 subtitleOverlay
                     .padding(.horizontal, 24)
                     .padding(.bottom, 96)
@@ -1480,24 +1580,40 @@ struct PlayerScreen: View {
         if let line = model.currentLine {
             VStack(spacing: 8) {
                 if model.showEnglish, !line.en.isEmpty {
-                    Text(SubtitleWordTap.attributedText(line.en))
-                        .font(.system(size: 30, weight: .medium, design: .serif))
-                        .multilineTextAlignment(.center)
-                        .tint(.white)
-                        .shadow(color: .black.opacity(0.9), radius: 8, y: 2)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 8)
-                        .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
-                        .environment(\.openURL, OpenURLAction { url in
-                            guard let word = SubtitleWordTap.word(from: url) else { return .discarded }
-                            lookupWord = SubtitleWordLookup(
-                                word: word,
-                                sentence: line.en,
-                                sentenceCN: line.cn,
-                                videoPath: model.item.videoPath
-                            )
-                            return .handled
-                        })
+                    switch model.learningSubtitleStage {
+                    case .full:
+                        Text(SubtitleWordTap.attributedText(line.en))
+                            .font(.system(size: 30, weight: .medium, design: .serif))
+                            .multilineTextAlignment(.center)
+                            .tint(.white)
+                            .shadow(color: .black.opacity(0.9), radius: 8, y: 2)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 8)
+                            .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+                            .environment(\.openURL, OpenURLAction { url in
+                                guard let word = SubtitleWordTap.word(from: url) else { return .discarded }
+                                lookupWord = SubtitleWordLookup(
+                                    word: word,
+                                    sentence: line.en,
+                                    sentenceCN: line.cn,
+                                    videoPath: model.item.videoPath
+                                )
+                                return .handled
+                            })
+                    case .keywords:
+                        Text(model.learningKeywordHint.isEmpty
+                             ? LearningSubtitleKeywordService.fallbackHint(for: line.en)
+                             : model.learningKeywordHint)
+                            .font(.system(size: 30, weight: .medium, design: .serif))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .shadow(color: .black.opacity(0.9), radius: 8, y: 2)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 8)
+                            .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 12))
+                    case .hidden:
+                        EmptyView()
+                    }
                 }
                 if model.showChinese, let cn = line.cn, !cn.isEmpty {
                     Text(cn)
@@ -1508,6 +1624,15 @@ struct PlayerScreen: View {
                 }
             }
         }
+    }
+
+    private var hasVisibleSubtitleContent: Bool {
+        guard let line = model.currentLine else { return false }
+        let englishVisible = model.showEnglish
+            && model.learningSubtitleStage != .hidden
+            && !line.en.isEmpty
+        let chineseVisible = model.showChinese && !(line.cn?.isEmpty ?? true)
+        return englishVisible || chineseVisible
     }
 
     private var controls: some View {

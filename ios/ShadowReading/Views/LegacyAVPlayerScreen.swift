@@ -46,7 +46,7 @@ final class LegacyAVPlayerViewModel: ObservableObject {
         self.player = AVPlayer(url: item.streamURL)
         self.playbackRate = {
             let saved = UserDefaults.standard.double(forKey: "playback.rate")
-            return saved > 0 ? Float(saved) : 1.0
+            return PlaybackRateOptions.normalized(saved > 0 ? Float(saved) : 1.0)
         }()
         self.subtitleOffset = UserDefaults.standard.double(forKey: "subtitle.offset.\(item.videoPath)")
         player.automaticallyWaitsToMinimizeStalling = true
@@ -403,17 +403,16 @@ final class LegacyAVPlayerViewModel: ObservableObject {
     }
 
     func setRate(_ rate: Float) {
-        playbackRate = rate
-        UserDefaults.standard.set(Double(rate), forKey: "playback.rate")
+        let normalized = PlaybackRateOptions.normalized(rate)
+        playbackRate = normalized
+        UserDefaults.standard.set(Double(normalized), forKey: "playback.rate")
         if player.timeControlStatus == .playing {
-            player.rate = rate
+            player.rate = normalized
         }
     }
 
     func cycleRate() {
-        let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
-        let current = rates.firstIndex(where: { abs($0 - playbackRate) < 0.01 }) ?? 2
-        setRate(rates[(current + 1) % rates.count])
+        setRate(PlaybackRateOptions.next(after: playbackRate))
     }
 
     func adjustSubtitleOffset(_ delta: Double) {
@@ -797,14 +796,14 @@ struct LegacyAVPlayerScreen: View {
             .help("重播当前句（空格）")
 
             Menu {
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { rate in
+                ForEach(PlaybackRateOptions.rates, id: \.self) { rate in
                     Button {
-                        model.setRate(Float(rate))
+                        model.setRate(rate)
                     } label: {
-                        if abs(model.playbackRate - Float(rate)) < 0.01 {
-                            Label(rateLabel(rate), systemImage: "checkmark")
+                        if abs(model.playbackRate - rate) < 0.01 {
+                            Label(rateLabel(Double(rate)), systemImage: "checkmark")
                         } else {
-                            Text(rateLabel(rate))
+                            Text(rateLabel(Double(rate)))
                         }
                     }
                 }

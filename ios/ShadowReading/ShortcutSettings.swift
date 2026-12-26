@@ -13,6 +13,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case nextPlaybackRate
     case subtitleDelayMinus
     case subtitleDelayPlus
+    case cycleLearningSubtitle
 
     var id: String { rawValue }
 
@@ -29,6 +30,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .nextPlaybackRate: return "切换倍速"
         case .subtitleDelayMinus: return "字幕提前 0.2s"
         case .subtitleDelayPlus: return "字幕延后 0.2s"
+        case .cycleLearningSubtitle: return "开始学习 / 切换字幕渐隐"
         }
     }
 
@@ -45,6 +47,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .nextPlaybackRate: return "p"
         case .subtitleDelayMinus: return "z"
         case .subtitleDelayPlus: return "x"
+        case .cycleLearningSubtitle: return "l"
         }
     }
 }

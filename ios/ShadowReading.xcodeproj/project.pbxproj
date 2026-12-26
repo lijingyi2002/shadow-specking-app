@@ -50,11 +50,13 @@
 		AE8DCDED941512BE4285816C /* LocalMediaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4BCA76FD10CDF862536B1E /* LocalMediaView.swift */; };
 		B44F107AF245B298EA204487 /* SMBClientKeeper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B74113477B39D8E901D0795C /* SMBClientKeeper.swift */; };
 		B57BE12EE01C2A54E758D77E /* TranscriptPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 769DA9E13D16227BA9786D67 /* TranscriptPane.swift */; };
+		B9BE6787ADAED4787E29ADA8 /* LearningSubtitlePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1FF7601B213CA15684C1A55 /* LearningSubtitlePolicy.swift */; };
 		BA977FAF2C76C4A161678D2F /* PlaybackInteractionPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00904CBCEBACEFA59C1438BE /* PlaybackInteractionPolicy.swift */; };
 		BBB1C1AEC5B96551EC4CA42A /* HardsubMaskView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2652C3260C5AF5EB449079CC /* HardsubMaskView.swift */; };
 		BD5D0D2C2C4D868354D10ADF /* VocabularySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE9D223A216D45C5DE6B8F20 /* VocabularySheet.swift */; };
 		C3D3571EFB848CD02F0D035E /* MKVSubtitleExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3FA228FDC8F48B1DD7DDA13 /* MKVSubtitleExtractor.swift */; };
 		CA60C4FA3B816F62AFF27287 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9AEC476137CD08E73146C7F /* HomeView.swift */; };
+		CA8798A0A35E9619C6A94D86 /* LearningSubtitleKeywordService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14FDEAAC1E9A147D1D5D2B96 /* LearningSubtitleKeywordService.swift */; };
 		D07D11EE96789C7F89F8DFB7 /* VocabularyPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB1B1BAE2211AEB8F1857CC2 /* VocabularyPage.swift */; };
 		D26247A7CD5AAFBCBC34A7B0 /* ParentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9849D0DEFD5F05DC8DF514C0 /* ParentView.swift */; };
 		D4B38781C890702BE716E249 /* ShortcutSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA8491D470F93E708E474E6 /* ShortcutSettings.swift */; };
@@ -93,6 +95,7 @@
 		0F90D1953C98C98E298BA757 /* NASLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NASLibrary.swift; sourceTree = "<group>"; };
 		12EF23D5BD732F35CD2FC89E /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		148F162152FE0D88EA001653 /* VLCKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = VLCKit.framework; path = ../vendor/VLCKit.framework; sourceTree = "<group>"; };
+		14FDEAAC1E9A147D1D5D2B96 /* LearningSubtitleKeywordService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningSubtitleKeywordService.swift; sourceTree = "<group>"; };
 		19DA911829B525DFD911C46B /* VLCNativeClock.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VLCNativeClock.h; sourceTree = "<group>"; };
 		1A55F999914994D73DF2CD3D /* AISentenceLearning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISentenceLearning.swift; sourceTree = "<group>"; };
 		1AE595D320F2F9F279FCE11F /* ASRSubtitleBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ASRSubtitleBuilder.swift; sourceTree = "<group>"; };
@@ -133,6 +136,7 @@
 		9BBC52F3CA5C5AE4F0BB47B8 /* VLCPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VLCPlayerView.swift; sourceTree = "<group>"; };
 		A0F108C13F609D2C651B7D4B /* FavoritesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoritesView.swift; sourceTree = "<group>"; };
 		A153AAEAD9F984061F4E8412 /* ThumbnailStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailStore.swift; sourceTree = "<group>"; };
+		A1FF7601B213CA15684C1A55 /* LearningSubtitlePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningSubtitlePolicy.swift; sourceTree = "<group>"; };
 		A20ED8EC57BB1E6CEC5BF1F5 /* LegacyAVPlayerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyAVPlayerScreen.swift; sourceTree = "<group>"; };
 		A6FF08BE8F963B1374E1EBAB /* DictionaryService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictionaryService.swift; sourceTree = "<group>"; };
 		A8B067D71B070A7FB2E23A13 /* SubtitleWordTap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleWordTap.swift; sourceTree = "<group>"; };
@@ -287,6 +291,8 @@
 		91CE1F469B991C2AD499EECB /* Player */ = {
 			isa = PBXGroup;
 			children = (
+				14FDEAAC1E9A147D1D5D2B96 /* LearningSubtitleKeywordService.swift */,
+				A1FF7601B213CA15684C1A55 /* LearningSubtitlePolicy.swift */,
 				347303941FA1EA96BAD43491 /* LocalRangeServer.swift */,
 				00904CBCEBACEFA59C1438BE /* PlaybackInteractionPolicy.swift */,
 				8D2C8098CE7DDEB6BA86D333 /* SRTParser.swift */,
@@ -413,6 +419,8 @@
 				CA60C4FA3B816F62AFF27287 /* HomeView.swift in Sources */,
 				4415909E208EABC9BCAC36AD /* KeyboardShortcuts.swift in Sources */,
 				AD9739007B9F6A5870344865 /* KeychainStore.swift in Sources */,
+				CA8798A0A35E9619C6A94D86 /* LearningSubtitleKeywordService.swift in Sources */,
+				B9BE6787ADAED4787E29ADA8 /* LearningSubtitlePolicy.swift in Sources */,
 				6500EE9453B7897FEAD259C0 /* LegacyAVPlayerScreen.swift in Sources */,
 				AE8DCDED941512BE4285816C /* LocalMediaView.swift in Sources */,
 				0882090CC31155079502197A /* LocalRangeServer.swift in Sources */,

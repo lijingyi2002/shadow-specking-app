@@ -33,3 +33,29 @@ enum PlaybackRangeResumePolicy {
         !hasActivePlayback
     }
 }
+
+/// 手动倍速菜单只保留少量常用档位，避免选项过多。
+enum PlaybackRateOptions {
+    static let rates: [Float] = [0.6, 0.75, 0.9, 1.0, 1.2, 1.5]
+
+    /// 把历史保存的旧档位归一到最近的新档位；平手时取较慢档。
+    static func normalized(_ rate: Float) -> Float {
+        guard rate.isFinite, rate > 0 else { return 1.0 }
+        var best = rates[0]
+        var bestDistance = abs(best - rate)
+        for candidate in rates.dropFirst() {
+            let distance = abs(candidate - rate)
+            if distance + 0.0001 < bestDistance {
+                best = candidate
+                bestDistance = distance
+            }
+        }
+        return best
+    }
+
+    static func next(after rate: Float) -> Float {
+        let current = normalized(rate)
+        let index = rates.firstIndex(where: { abs($0 - current) < 0.0001 }) ?? 0
+        return rates[(index + 1) % rates.count]
+    }
+}
