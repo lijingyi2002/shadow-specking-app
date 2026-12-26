@@ -1089,6 +1089,7 @@ struct PlayerScreen: View {
     @AppStorage("hardsubMask.opacity") private var maskOpacity = 1.0
     @State private var showTranscript = true
     @StateObject private var recorder = RecorderController()
+    @StateObject private var recordingFeedback = RecordingFeedbackController()
     @ObservedObject private var favorites = FavoriteSentenceStore.shared
     @State private var recordKeyHeld = false
     @State private var recordingTargetLine: Int?
@@ -1098,6 +1099,11 @@ struct PlayerScreen: View {
             recorder.recordings.map { ($0.lineIndex, $0) },
             uniquingKeysWith: { first, second in first.date >= second.date ? first : second }
         )
+    }
+
+    private var currentRecordingURL: URL? {
+        guard model.currentIndex >= 0 else { return nil }
+        return recordingsByLine[model.currentIndex]?.url
     }
 
     init(item: PlaybackItem, settings: SettingsStore, client: SMBClient?) {
@@ -1136,7 +1142,10 @@ struct PlayerScreen: View {
                                 recorder.play(url: rec.url)
                             }
                         },
-                        onDeleteRecording: { recorder.delete($0) },
+                        onDeleteRecording: {
+                            recordingFeedback.clear()
+                            recorder.delete($0)
+                        },
                         isFavorite: { line in
                             favorites.isFavorite(videoPath: model.item.videoPath, start: line.start + model.subtitleOffset)
                         },
@@ -1174,6 +1183,19 @@ struct PlayerScreen: View {
             if !maskEnabled {
                 maskEnabled = true
             }
+        }
+        .onChange(of: model.currentIndex) { _, _ in
+            recordingFeedback.clear()
+        }
+        .onChange(of: recorder.isRecording) { _, recording in
+            if recording { recordingFeedback.clear() }
+        }
+        .onReceive(recorder.automaticRecordingFeedback) { request in
+            Diagnostics.log("record feedback receive line=\(request.lineIndex) file=\(request.recordingURL.lastPathComponent)")
+            startRecordingFeedback(
+                recordingURL: request.recordingURL,
+                lineIndex: request.lineIndex
+            )
         }
         .onAppear {
             if let raw = ProcessInfo.processInfo.environment["SMR_DEBUG_CLOSE_PLAYER_AFTER"],
@@ -1301,6 +1323,7 @@ struct PlayerScreen: View {
         }
         .onDisappear {
             model.stop()
+            recordingFeedback.clear()
             recorder.cleanup()
         }
     }
@@ -1335,6 +1358,7 @@ struct PlayerScreen: View {
 
     private func startRecording(holdKey: Bool = false) {
         guard !recorder.isRecording else { return }
+        recordingFeedback.clear()
         model.player.pause()
         let mediaID = model.item.videoPath
         let index = model.recordingLineIndex()
@@ -1347,6 +1371,30 @@ struct PlayerScreen: View {
                 recorder.stop()
             }
         }
+    }
+
+    private func checkCurrentRecording() {
+        guard let url = currentRecordingURL,
+              let line = model.currentLine else { return }
+        startRecordingFeedback(recordingURL: url, lineIndex: line.id)
+    }
+
+    private func startRecordingFeedback(recordingURL: URL, lineIndex: Int) {
+        guard let line = model.lines.first(where: { $0.id == lineIndex }),
+              !line.en.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            Diagnostics.log("record feedback skipped line=\(lineIndex) reason=missing-line")
+            return
+        }
+        let duration = max(0, line.end - line.start)
+        Diagnostics.log(
+            "record feedback check line=\(lineIndex) duration=\(String(format: "%.2f", duration)) rate=\(String(format: "%.2f", model.rate))"
+        )
+        recordingFeedback.check(
+            recordingURL: recordingURL,
+            targetSentence: line.en,
+            targetDuration: duration,
+            playbackRate: model.rate
+        )
     }
 
     private var header: some View {
@@ -1380,116 +1428,50 @@ struct PlayerScreen: View {
                 .foregroundStyle(.secondary)
             }
             Spacer()
-            Button { model.replayCurrent() } label: {
-                Image(systemName: "arrow.counterclockwise")
-            }
-            .help("重播当前句")
-            Button { model.toggleSubtitles() } label: {
-                Image(systemName: model.subtitlesHidden ? "eye.slash" : "eye")
-            }
-            .help("一键关字幕")
-            Button { model.cycleLearningSubtitle() } label: {
-                Label(model.learningSubtitleStage.buttonTitle, systemImage: model.learningSubtitleStage.iconName)
-                    .font(.caption)
-            }
-            .disabled(model.lines.isEmpty)
-            .help("开始学习：关键词 → 隐藏 → 完整")
-            if model.asrGenerating {
-                Button(action: { model.cancelASR() }) {
-                    HStack(spacing: 4) {
-                        ProgressView().controlSize(.mini)
-                        Text("取消生成").font(.caption)
+            PlayerHeaderToolbar(
+                snapshot: PlayerHeaderToolbarSnapshot(
+                    subtitlesHidden: model.subtitlesHidden,
+                    linesEmpty: model.lines.isEmpty,
+                    learningStageRawValue: model.learningSubtitleStage.rawValue,
+                    asrGenerating: model.asrGenerating,
+                    canGenerateASR: model.canGenerateASR,
+                    translating: model.translating,
+                    translationMessage: model.translationMessage,
+                    hasCurrentLine: model.currentLine != nil,
+                    subtitleOffset: model.subtitleOffset,
+                    vocabularyCount: model.vocabulary.count,
+                    maskEnabled: maskEnabled,
+                    maskOpacity: maskOpacity,
+                    modeRawValue: model.mode.rawValue,
+                    rate: model.rate
+                ),
+                onReplayCurrent: { model.replayCurrent() },
+                onToggleSubtitles: { model.toggleSubtitles() },
+                onCycleLearningSubtitle: { model.cycleLearningSubtitle() },
+                onCancelASR: { model.cancelASR() },
+                onStartASR: { model.startASR() },
+                onAppleTranslation: { startAppleTranslation() },
+                onAITranslation: { Task { await model.translateWithAI(settings) } },
+                onOpenSentenceLearning: {
+                    if let line = model.currentLine {
+                        sentenceLearningTarget = AISentenceLearningTarget(
+                            sentence: line.en,
+                            sentenceCN: line.cn,
+                            videoPath: model.item.videoPath,
+                            lineIndex: line.id
+                        )
                     }
-                }
-                .help("取消生成英文字幕")
-            } else if model.canGenerateASR {
-                Button(action: { model.startASR() }) {
-                    Label("生成字幕", systemImage: "captions.bubble").font(.caption)
-                }
-                .help("使用 Apple 端侧 ASR 生成英文字幕")
-            }
-            Menu {
-                Button("Apple 本地翻译") {
-                    startAppleTranslation()
-                }
-                Button("AI 翻译") { Task { await model.translateWithAI(settings) } }
-                if let message = model.translationMessage {
-                    Text(message)
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    if model.translating { ProgressView().controlSize(.mini) } else { Image(systemName: "character.bubble") }
-                    Text("翻译").font(.caption)
-                }
-            }
-            .disabled(model.translating)
-            Button {
-                if let line = model.currentLine {
-                    sentenceLearningTarget = AISentenceLearningTarget(
-                        sentence: line.en,
-                        sentenceCN: line.cn,
-                        videoPath: model.item.videoPath,
-                        lineIndex: line.id
-                    )
-                }
-            } label: {
-                Label("AI 精读", systemImage: "sparkles").font(.caption)
-            }
-            .disabled(model.currentLine == nil)
-
-            Menu {
-                Button("字幕提前 0.2s") { model.adjustSubtitleOffset(-0.2) }
-                Button("字幕延后 0.2s") { model.adjustSubtitleOffset(0.2) }
-                Button("恢复同步") { model.resetSubtitleOffset() }
-                Text("当前偏移 \(String(format: "%+.1fs", model.subtitleOffset))")
-            } label: {
-                Text(String(format: "同步%+.1fs", model.subtitleOffset)).font(.caption.monospacedDigit())
-            }
-            Button { showVocabulary = true } label: {
-                Label("词汇 \(model.vocabulary.count)", systemImage: "text.book.closed").font(.caption)
-            }
-            .disabled(model.vocabulary.isEmpty)
-            Menu {
-                Toggle("显示遮挡条", isOn: $maskEnabled)
-                Button("透明度 \(Int(maskOpacity * 100))%…") {
-                    showMaskSettings = true
-                }
-                Button("重置挡条位置") {
-                    resetMask()
-                }
-            } label: {
-                Label("挡条", systemImage: "rectangle.dashed").font(.caption)
-            }
-            Menu {
-                ForEach(PlaybackMode.allCases, id: \.self) { item in
-                    Button {
-                        model.mode = item
-                    } label: {
-                        if model.mode == item {
-                            Label(item.title, systemImage: "checkmark")
-                        } else {
-                            Label(item.title, systemImage: item.icon)
-                        }
-                    }
-                }
-            } label: {
-                Label(model.mode.title, systemImage: model.mode.icon).font(.caption)
-            }
-            Menu {
-                ForEach(PlaybackRateOptions.rates, id: \.self) { value in
-                    Button {
-                        model.setRate(value)
-                    } label: {
-                        if abs(model.rate - value) < 0.01 {
-                            Label(rateLabel(Double(value)), systemImage: "checkmark")
-                        } else {
-                            Text(rateLabel(Double(value)))
-                        }
-                    }
-                }
-            } label: {
-                Text(rateLabel(Double(model.rate))).font(.caption.monospacedDigit())
-            }
+                },
+                onAdjustSubtitleOffset: { model.adjustSubtitleOffset($0) },
+                onResetSubtitleOffset: { model.resetSubtitleOffset() },
+                onOpenVocabulary: { showVocabulary = true },
+                onToggleMask: { maskEnabled = $0 },
+                onOpenMaskSettings: { showMaskSettings = true },
+                onResetMask: { resetMask() },
+                onSetMode: { model.mode = $0 },
+                onSetRate: { model.setRate($0) }
+            )
+            .equatable()
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
@@ -1534,12 +1516,22 @@ struct PlayerScreen: View {
                     .padding(.bottom, 96)
             }
 
-            RecordingBar(
-                recorder: recorder,
-                targetLine: recordingTargetLine,
-                currentRecordingURL: model.currentIndex >= 0 ? recordingsByLine[model.currentIndex]?.url : nil
-            ) {
-                startRecording()
+            VStack(alignment: .trailing, spacing: 8) {
+                RecordingBar(
+                    recorder: recorder,
+                    targetLine: recordingTargetLine,
+                    currentRecordingURL: currentRecordingURL,
+                    isCheckingFeedback: recordingFeedback.isChecking,
+                    onCancelFeedback: { recordingFeedback.cancel() }
+                ) {
+                    startRecording()
+                }
+                if recordingFeedback.state != .idle && recordingFeedback.state != .checking {
+                    RecordingFeedbackCard(
+                        state: recordingFeedback.state,
+                        onRetry: RecordingSpeechTranscriber.isSupported ? { checkCurrentRecording() } : nil
+                    )
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .padding(12)
@@ -1720,9 +1712,219 @@ struct PlayerScreen: View {
         let total = Int(seconds)
         return String(format: "%d:%02d", total / 60, total % 60)
     }
+}
+
+private struct PlayerHeaderToolbarSnapshot: Equatable {
+    let subtitlesHidden: Bool
+    let linesEmpty: Bool
+    let learningStageRawValue: String
+    let asrGenerating: Bool
+    let canGenerateASR: Bool
+    let translating: Bool
+    let translationMessage: String?
+    let hasCurrentLine: Bool
+    let subtitleOffset: Double
+    let vocabularyCount: Int
+    let maskEnabled: Bool
+    let maskOpacity: Double
+    let modeRawValue: String
+    let rate: Float
+}
+
+/// 顶部工具区只按低频交互状态刷新，避免 VLC 每 0.1 秒的 currentTime 更新打断 Menu 呈现。
+@MainActor
+private struct PlayerHeaderToolbar: View, Equatable {
+    let snapshot: PlayerHeaderToolbarSnapshot
+    let onReplayCurrent: () -> Void
+    let onToggleSubtitles: () -> Void
+    let onCycleLearningSubtitle: () -> Void
+    let onCancelASR: () -> Void
+    let onStartASR: () -> Void
+    let onAppleTranslation: () -> Void
+    let onAITranslation: () -> Void
+    let onOpenSentenceLearning: () -> Void
+    let onAdjustSubtitleOffset: (Double) -> Void
+    let onResetSubtitleOffset: () -> Void
+    let onOpenVocabulary: () -> Void
+    let onToggleMask: (Bool) -> Void
+    let onOpenMaskSettings: () -> Void
+    let onResetMask: () -> Void
+    let onSetMode: (PlaybackMode) -> Void
+    let onSetRate: (Float) -> Void
+
+    static func == (lhs: PlayerHeaderToolbar, rhs: PlayerHeaderToolbar) -> Bool {
+        lhs.snapshot == rhs.snapshot
+    }
+
+    private var learningStage: LearningSubtitleStage {
+        LearningSubtitleStage(rawValue: snapshot.learningStageRawValue) ?? .full
+    }
+
+    private var mode: PlaybackMode {
+        PlaybackMode(rawValue: snapshot.modeRawValue) ?? .autoPause
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            toolbarContent
+                .fixedSize(horizontal: true, vertical: false)
+            ScrollView(.horizontal, showsIndicators: false) {
+                toolbarContent
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+        }
+        .frame(height: 40)
+    }
+
+    @ViewBuilder
+    private var toolbarContent: some View {
+        HStack(spacing: 2) {
+            Button(action: onReplayCurrent) {
+                Image(systemName: "arrow.counterclockwise")
+                    .playerHeaderHitTarget(minWidth: 34)
+            }
+            .help("重播当前句")
+
+            Button(action: onToggleSubtitles) {
+                Image(systemName: snapshot.subtitlesHidden ? "eye.slash" : "eye")
+                    .playerHeaderHitTarget(minWidth: 34)
+            }
+            .help("一键关字幕")
+
+            Button(action: onCycleLearningSubtitle) {
+                Label(learningStage.buttonTitle, systemImage: learningStage.iconName)
+                    .font(.caption)
+                    .playerHeaderHitTarget()
+            }
+            .disabled(snapshot.linesEmpty)
+            .help("开始学习：关键词 → 隐藏 → 完整")
+
+            if snapshot.asrGenerating {
+                Button(action: onCancelASR) {
+                    HStack(spacing: 4) {
+                        ProgressView().controlSize(.mini)
+                        Text("取消生成").font(.caption)
+                    }
+                    .playerHeaderHitTarget()
+                }
+                .help("取消生成英文字幕")
+            } else if snapshot.canGenerateASR {
+                Button(action: onStartASR) {
+                    Label("生成字幕", systemImage: "captions.bubble")
+                        .font(.caption)
+                        .playerHeaderHitTarget()
+                }
+                .help("使用 Apple 端侧 ASR 生成英文字幕")
+            }
+
+            Menu {
+                Button("Apple 本地翻译", action: onAppleTranslation)
+                Button("AI 翻译", action: onAITranslation)
+                if let message = snapshot.translationMessage {
+                    Text(message)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    if snapshot.translating {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "character.bubble")
+                    }
+                    Text("翻译").font(.caption)
+                }
+                .playerHeaderHitTarget()
+            }
+            .disabled(snapshot.translating)
+
+            Button(action: onOpenSentenceLearning) {
+                Label("AI 精读", systemImage: "sparkles")
+                    .font(.caption)
+                    .playerHeaderHitTarget()
+            }
+            .disabled(!snapshot.hasCurrentLine)
+
+            Menu {
+                Button("字幕提前 0.2s") { onAdjustSubtitleOffset(-0.2) }
+                Button("字幕延后 0.2s") { onAdjustSubtitleOffset(0.2) }
+                Button("恢复同步", action: onResetSubtitleOffset)
+                Text(String(format: "当前偏移 %+.1fs", snapshot.subtitleOffset))
+            } label: {
+                Text(String(format: "同步%+.1fs", snapshot.subtitleOffset))
+                    .font(.caption.monospacedDigit())
+                    .playerHeaderHitTarget()
+            }
+
+            Button(action: onOpenVocabulary) {
+                Label("词汇 \(snapshot.vocabularyCount)", systemImage: "text.book.closed")
+                    .font(.caption)
+                    .playerHeaderHitTarget()
+            }
+            .disabled(snapshot.vocabularyCount == 0)
+
+            Menu {
+                Toggle(
+                    "显示遮挡条",
+                    isOn: Binding(
+                        get: { snapshot.maskEnabled },
+                        set: { onToggleMask($0) }
+                    )
+                )
+                Button("透明度 \(Int(snapshot.maskOpacity * 100))%…", action: onOpenMaskSettings)
+                Button("重置挡条位置", action: onResetMask)
+            } label: {
+                Label("挡条", systemImage: "rectangle.dashed")
+                    .font(.caption)
+                    .playerHeaderHitTarget()
+            }
+
+            Menu {
+                ForEach(PlaybackMode.allCases, id: \.self) { item in
+                    Button {
+                        onSetMode(item)
+                    } label: {
+                        if mode == item {
+                            Label(item.title, systemImage: "checkmark")
+                        } else {
+                            Label(item.title, systemImage: item.icon)
+                        }
+                    }
+                }
+            } label: {
+                Label(mode.title, systemImage: mode.icon)
+                    .font(.caption)
+                    .playerHeaderHitTarget()
+            }
+
+            Menu {
+                ForEach(PlaybackRateOptions.rates, id: \.self) { value in
+                    Button {
+                        onSetRate(value)
+                    } label: {
+                        if abs(snapshot.rate - value) < 0.01 {
+                            Label(rateLabel(Double(value)), systemImage: "checkmark")
+                        } else {
+                            Text(rateLabel(Double(value)))
+                        }
+                    }
+                }
+            } label: {
+                Text(rateLabel(Double(snapshot.rate)))
+                    .font(.caption.monospacedDigit())
+                    .playerHeaderHitTarget(minWidth: 44)
+            }
+        }
+    }
 
     private func rateLabel(_ rate: Double) -> String {
         if abs(rate - 1.0) < 0.01 { return "1×" }
         return String(format: "%.2g×", rate)
+    }
+}
+
+private extension View {
+    func playerHeaderHitTarget(minWidth: CGFloat = 0) -> some View {
+        padding(.horizontal, 6)
+            .frame(minWidth: minWidth, minHeight: 38)
+            .contentShape(Rectangle())
     }
 }

@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import Foundation
 import SwiftUI
 
@@ -19,6 +20,12 @@ struct RecordingItem: Identifiable, Hashable {
     }
 }
 
+/// 新录音自动回放成功启动后发送的一次性反馈请求。
+struct AutomaticRecordingFeedbackRequest: Equatable, Sendable {
+    let recordingURL: URL
+    let lineIndex: Int
+}
+
 /// 跟读录音：录当前句到 App 沙盒，支持回放；与视频播放器解耦。
 @MainActor
 final class RecorderController: NSObject, ObservableObject {
@@ -28,6 +35,8 @@ final class RecorderController: NSObject, ObservableObject {
     @Published var isPlayingRecording = false
     @Published var errorMessage: String?
     @Published var recordings: [RecordingItem] = []
+    /// 每条事件只对应一次新录音的首次自动回放，避免 SwiftUI 合并多个 @Published 状态时漏掉触发。
+    let automaticRecordingFeedback = PassthroughSubject<AutomaticRecordingFeedbackRequest, Never>()
 
     private var activeMediaID: String?
     private var currentRecordingLine = -1
@@ -143,7 +152,7 @@ final class RecorderController: NSObject, ObservableObject {
         play(url: url)
     }
 
-    func play(url: URL) {
+    func play(url: URL, automaticFeedback: Bool = false) {
         if isPlayingRecording { stopPlayback() }
         let line = Self.parseLineIndex(from: url) ?? Self.parseMediaAndLine(url).line
         Diagnostics.log("record play line=\(line) file=\(url.lastPathComponent)")
@@ -157,6 +166,11 @@ final class RecorderController: NSObject, ObservableObject {
             isPlayingRecording = true
             lastRecordingURL = url
             errorMessage = nil
+            if automaticFeedback {
+                let request = AutomaticRecordingFeedbackRequest(recordingURL: url, lineIndex: line)
+                Diagnostics.log("record feedback request line=\(line) file=\(url.lastPathComponent)")
+                automaticRecordingFeedback.send(request)
+            }
         } catch {
             errorMessage = "回放失败：\(error.localizedDescription)"
         }
@@ -288,7 +302,7 @@ final class RecorderController: NSObject, ObservableObject {
         refreshRecordings()
         if shouldAutoPlay, let url = lastRecordingURL {
             Diagnostics.log("record autoplay line=\(currentRecordingLine) file=\(url.lastPathComponent)")
-            play(url: url)
+            play(url: url, automaticFeedback: true)
         }
     }
 
@@ -384,7 +398,25 @@ struct RecordingBar: View {
     @ObservedObject var recorder: RecorderController
     var targetLine: Int? = nil
     var currentRecordingURL: URL? = nil
+    var isCheckingFeedback: Bool = false
+    var onCancelFeedback: (() -> Void)? = nil
     let onStart: () -> Void
+
+    init(
+        recorder: RecorderController,
+        targetLine: Int? = nil,
+        currentRecordingURL: URL? = nil,
+        isCheckingFeedback: Bool = false,
+        onCancelFeedback: (() -> Void)? = nil,
+        onStart: @escaping () -> Void
+    ) {
+        self.recorder = recorder
+        self.targetLine = targetLine
+        self.currentRecordingURL = currentRecordingURL
+        self.isCheckingFeedback = isCheckingFeedback
+        self.onCancelFeedback = onCancelFeedback
+        self.onStart = onStart
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -417,6 +449,19 @@ struct RecordingBar: View {
                     )
                 }
             }
+            if isCheckingFeedback, !recorder.isRecording {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(.white)
+                    Text("识别中…")
+                    Button("取消") {
+                        onCancelFeedback?()
+                    }
+                    .buttonStyle(.plain)
+                    .underline()
+                }
+            }
             if let error = recorder.errorMessage {
                 Text(error)
                     .font(.caption2)
@@ -429,6 +474,6 @@ struct RecordingBar: View {
         .padding(.vertical, 8)
         .background(.black.opacity(0.72), in: Capsule())
         .foregroundStyle(.white)
-        .help("点按录音/停止；也可按住 Q 录音、松开停止；说话后停顿 1.5 秒自动停止；台本每句可单独回放")
+        .help("点按录音/停止；也可按住 Q 录音、松开停止；说话后停顿 1.5 秒自动停止；新录音首次回放时自动检查跟读")
     }
 }

@@ -15,6 +15,10 @@ echo "== LearningSubtitle 学习字幕、关键词与六档倍速 =="
 "$ROOT/scripts/test-learning-subtitle.sh"
 
 echo
+echo "== SpeakingFeedback 录音反馈词序列对齐与语速/停顿 =="
+"$ROOT/scripts/test-speaking-feedback.sh"
+
+echo
 echo "== SMBSerialGate 串行闸门 =="
 "$ROOT/scripts/test-smb-gate.sh"
 

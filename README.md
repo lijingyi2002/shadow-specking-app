@@ -2,9 +2,10 @@
 
 > 面向青少年的英语影子跟读 App：iPad 原生 SwiftUI + KMP 共享核心；直连 NAS（SMB）或本地视频，支持 MKV/HEVC/Opus、自动暂停、双语字幕、录音跟读、句子收藏与词汇学习。
 
-当前分支：**dev/vlc4-session**（后续主要开发分支），版本 **0.9.8 (build 57)**；`main` 仍是 v0.9.6。
+当前分支：**dev/vlc4-session**（后续主要开发分支），版本 **0.10.0 (build 58)**；`main` 仍是 v0.9.6。
 
 功能路线图与待办见 [`TODO.md`](TODO.md)。
+开发、版本号、验收和推送规则见 [`AGENTS.md`](AGENTS.md)。
 
 ![首页](docs/evidence/home-favorites-v095b.png)
 ![收藏句子](docs/evidence/favorites-list-v095b.png)
@@ -60,6 +61,7 @@
 - 顶部按钮「回放本句」（当前高亮句）或「回放上次」；台本每行也可单独回放；
 - 外接键盘按住 `Q` 录音、松开停止（尚未用实体键盘验收）；
 - 录音目标句以当前高亮句为准，拖动/点句/下一句/自动暂停都会同步。
+- **跟读反馈（自动）**：新录音完成后的首次自动回放会同步开始本地 SpeechAnalyzer 检查，提示可能漏词/多词，并根据 RMS 音频能量给出粗略语速（偏快/接近示范/偏慢）与明显停顿（较连贯/中间有明显停顿）；不显示分数，不评价重音、连读和语调，原始转写不保存；低置信度或无有效语音时只提示“识别不够清楚”。
 - 台本分段规则升级后的首次启动会一次性清空旧录音目录（行号已变化），之后按新分段重新录音；
 
 ### 词汇
@@ -107,6 +109,8 @@ tests/                  本机自动测试用例（归档，见下）
     PlaybackInteractionPolicyTests.swift 回前台 Range 策略与字幕开关真值表
     LearningSubtitlePolicyTests.swift 学习字幕循环、关键词选词、六档倍速与快捷键
     LearningSubtitleKeywordServiceTests.swift 离线词典词性/词频适配与缓存
+    SpeakingFeedbackPolicyTests.swift 录音词序列对齐、语速/停顿与置信度
+    RecordingFeedbackControllerTests.swift 录音反馈状态、取消与超时
     Support/                     新增套件共用的断言工具与测试替身
 vendor/AMSMB2           SMB2 依赖（已提交）
 vendor/VLCKit.framework       VLCKit 4.0 2026-12-17，不提交；bootstrap-vlckit4.sh 下载
@@ -119,10 +123,11 @@ docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/
 ## 自动测试（本机，不依赖 NAS / 设备）
 
 ```bash
-./scripts/test-all.sh               # 一次跑完下面九套（502 项）
+./scripts/test-all.sh               # 一次跑完下面十套（593 项）
 ./scripts/test-playback-session.sh  # PlaybackSession 纯逻辑（93 项）
 ./scripts/test-playback-interaction-policy.sh # 后台恢复策略与字幕开关（22 项）
 ./scripts/test-learning-subtitle.sh # 学习字幕、关键词与六档倍速（82 项）
+./scripts/test-speaking-feedback.sh # 录音反馈词序列、语速/停顿与控制器（91 项）
 ./scripts/test-smb-gate.sh          # SMBSerialGate 互斥与唤醒（14 项）
 ./scripts/test-range-server.sh      # LocalRangeServer Range/Source 生命周期（45 项）
 ./scripts/test-subtitle-segmenter.sh # SubtitleSegmenter 合并、计词与迁移（48 项）
@@ -134,7 +139,8 @@ docs/                   PHASE1/PHASE2/NAS-TEST/DASHPLAYER-GAP/NAVIGATION-STRESS/
 用例归档在 `tests/`：`PlaybackSessionTests`（状态机）、`SMBSerialGateTests`（闸门）、
 `LocalRangeServerTests`（真实 NWListener + 本机 HTTP，替身在 `tests/Support/RangeServerStubs.swift`）、
 `OfflineDictionaryTests`（离线词典、词形与本地优先路径）、`PlaybackInteractionPolicyTests`（后台恢复与字幕开关）、
-`LearningSubtitlePolicyTests` / `LearningSubtitleKeywordServiceTests`（学习字幕循环、离线词典驱动的关键词与六档倍速）。
+`LearningSubtitlePolicyTests` / `LearningSubtitleKeywordServiceTests`（学习字幕循环、离线词典驱动的关键词与六档倍速）、
+`SpeakingFeedbackPolicyTests` / `RecordingFeedbackControllerTests`（录音反馈、语速/停顿、置信度、取消/超时）。
 新增套件都带 60s 看门狗，套件挂死会以非零码退出。
 
 ## 构建
@@ -209,7 +215,7 @@ xcrun devicectl device process launch --device <UDID> \
 - `Q` 按住录音尚未用外接键盘验收；
 - MKV 字幕仅支持 `S_TEXT/UTF8`；ASS/PGS/图像字幕、字幕轨选择未做；
 - 首次 MKV 字幕提取仍需扫描整份文件（约 1~2 分钟，取决于 NAS 速度）；后续可优化流式解析；
-- 片段收藏、录音反馈与 Android 尚在后续计划；
+- 片段收藏、延迟跟读与 Android 尚在后续计划；
 - 锁屏前已经暂停的旧播放器，后台回来自动重播仍会遇到 VLC input seek EOF（新开视频正常）；后续可单独处理；
 - VLCKit 4.0 仍是实验构建；本分支使用 2026-12-17 构建，包含 display layer flush 修复（vlc!11022），正式上架前继续复测；
 - 网络：VPN/虚拟局域网（utun/ipsec/ppp 等）已识别为可用；纯蜂窝无隧道仍走离线页；离线页「再试一次」可强制尝试 SMB；
